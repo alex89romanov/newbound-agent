@@ -16,6 +16,17 @@ anything fails, so this is CI-shaped.
 |---|---|---|
 | `scratchpad` | a disposable instance | the agent chat's scratchpad (agent.stage) with a scripted model: the "pad" grant, stage → eval → snapshot, the snapshot PNG reaching the next model request, mounts persisting across turns, restaging picking up a facet edit, page errors surfacing, and re-mount after a reload |
 
+One more lives here without the browser harness: **`connectors.py`** (stdlib Python, any OS)
+drives a whole connector build through `agent.connectors` like a scripted model, against a local
+fake service, and checks every policy refusal (docs/connectors.md, Part 3):
+
+```bash
+python3 tools/smoke/connectors.py --dir /path/to/instance [--repos <checkouts that must stay clean>]
+```
+
+It needs the Automations app on the instance and removes its throwaway `conn_smoke_*` library
+afterwards.
+
 ## What the harness takes care of
 
 These smokes once lived in session scratchpads and died with them. The

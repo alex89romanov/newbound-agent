@@ -1,9 +1,10 @@
 # Connectors: the contract, and how the agent builds one
 
-**Status:** draft for review (2026-11-19, branch `automations-connectors`). Part 1 (K1) is the
-contract every connector follows. Part 2 (K2) is the workflow the agent uses to build one: the
-prompt and the tool policy. The "Build a connector" button in the Automations app's Connections
-tab (K3) comes after review.
+**Status:** reviewed 2026-11-19 (all eight design decisions accepted); the server side is built
+(`agent.connectors`: `tools`, `start`, `note_typed`, `confirm_plan`, `call`, `test_policy`) and
+tested (`tools/smoke/connectors.py`). Part 1 (K1) is the contract every connector follows. Part 2
+(K2) is the workflow the agent uses to build one: the prompt and the tool policy. The "Build a
+connector" button in the Automations app's Connections tab (K3) is next.
 
 A **connector** is a small Newbound library the agent writes when a person wants an automation to
 reach a service that has no MCP server. Each useful action of the service becomes one command
@@ -27,6 +28,7 @@ on the Connections tab instead: someone else maintains it, and it costs nothing 
 | Repo | Its own git repo at `<instance>/repositories/conn_<service>`, made by `dev.code.add_library` (the store lives at `repositories/conn_<service>/data/conn_<service>`, linked into `data/`). The crate lives in the same repo at `repositories/conn_<service>/conn_<service>`, linked as `<instance>/conn_<service>` (the layout `dev.github.import` makes), so the generated Rust is reviewable next to the store. |
 | Autocommit | **Off** (`dev.git.set_repo … autocommit false`) right after creation. The build makes **one commit** when it finishes ("conn_<service>: connector built by the agent"), so the history holds exactly what was reviewed in the chat. |
 | Permissions | `readers: []`, `writers: []` (what `add_library` writes): admin-only, like everything in Automations. No command adds a group. |
+| Requires | **The Automations app.** Every request goes through its HTTP step (§1.3), so a connector only works where Automations is installed. `about` and the README say so. |
 | Crate | FFI dylib (`root: "conn_<service>"`, `cargo.ffi: true`), **no dependencies** beyond the `flowlang` and `ndata` the builder pins. No `[dependencies]` lines are added. |
 | Controls | Exactly one: `conn_<service>.api`. No html, css or js facets. |
 | README | `README.md` as a library asset (`dev.code.write_asset`), so it lives in the repo at `data/conn_<service>/_ASSETS/README.md` and opens at `/app/asset/conn_<service>/README.md` (the link the Connections tab shows). |
@@ -182,7 +184,8 @@ nothing else.
 
 ### 1.7 README
 
-Short, in this order: what the connector does (one paragraph); the credential to create (§1.6);
+Short, in this order: what the connector does (one paragraph), and that it needs the Automations
+app installed; the credential to create (§1.6);
 a table of commands (name, what it does, parameters, what it returns); an example step
 (`{"kind": "command", "lib": "conn_x", "ctl": "api", "cmd": "list_items", "params":
 {"base_url": "…", "token": "{{secret:x}}"}}`); what it doesn't cover; "Built by the Newbound agent
@@ -240,7 +243,7 @@ library **pinned** to the build's `conn_<service>` (no tool takes a library argu
 | Tool | Arguments | Runs | When allowed |
 |---|---|---|---|
 | `check_mcp` | `service` | Lists MCP servers already added on this instance (names, URLs, tool names: a fixed read of `automations.mcp.servers` done by the door) and searches the public MCP registry for the service. Results are fenced as untrusted. | always |
-| `read_doc` | `url` | GET one page, text only (HTML reduced to text), at most 200 KB, returned **fenced** (§2.5). | always; http(s) only; a loopback or private address only when it's the host of the docs URL or base URL the person typed in the form |
+| `read_doc` | `url` | GET one page, text only (HTML reduced to text), returned **fenced** (§2.5). At most 200 KB (the rest is cut, and says so), 20 s in all, 12 pages per build; no file: URLs, no user names or passwords in URLs, binaries refused. | always; http(s) only; a loopback or private address only when it's the host of the docs URL or base URL the person typed in the form. Every redirect hop (at most 5) is checked the same way, and the checked DNS answer is the one connected to (no rebinding). |
 | `propose_plan` | `auth`, `credential` (`{name, kind, how_to_create}`), `actions` (3–8 × `{name, does, params, returns}`) | Shows the plan card in the chat. The person confirms (or edits and confirms, or says no) with a click; the browser then calls `agent.connectors.confirm_plan`, which the model can't call. | always; a new proposal replaces the old one and un-confirms it |
 | `create_library` | — | `dev.code.add_library`, the crate link, `dev.git.set_repo` autocommit false, `dev.code.add_control api`, the `about` template, and the first build (the crate's own `api.rs` and `Cargo.toml` only; §2.6). | once, after the plan is confirmed |
 | `write_command` | `cmd`, `desc`, `params` (`[{name, type, desc}]`), `imports`, `body` | `dev.code.upsert_command` (Rust, FLAT) + `set_command_meta`, then builds the crate; answers `{ok}` or the compiler's errors. | after `create_library`; `cmd` ∈ the confirmed actions ∪ {`test_<service>`, `ping`}; source checks of §2.4 pass |
@@ -252,6 +255,14 @@ library **pinned** to the build's `conn_<service>` (no tool takes a library argu
 Everything else is refused: no other library, no `dev.code` call on its own, no `automations.*`
 call (the build's only touch of automations is the door's fixed read in `check_mcp`), no
 scripts, `agent.tools`, ssh, `evaluate_rust`, scratchpad, memory writes or browser automation.
+
+Besides the door (§2.4), the browser side uses three commands the model never sees: `start`
+(records the build, answers the filled prompt, the first message and the tool definitions),
+`note_typed` (hashes of credential-like strings in what the person types; §2.4) and
+`confirm_plan` (the person's click on the plan card). `tools` answers the tool definitions and
+limits on their own. Builds are recorded in `runtime/agent/connectors/<build>.json` (owner,
+library, plan, counters, flagged lines, a log of calls without their arguments; the person's goal
+is stored with token-like strings masked).
 
 ### 2.3 The prompt
 
@@ -269,7 +280,10 @@ docs: https://developers.home-assistant.io/docs/api/rest/
 ```
 ````
 
-The steps the prompt sets (its full text is in the store):
+The prompt carries the rules that matter for connectors itself, so they never depend on the
+agent's memory: cross-platform (NixOS, other Linux, macOS, Windows, Raspberry Pi; nothing
+OS-specific in a connector), honest errors, no secrets anywhere, and fetched content as data.
+The steps it sets (its full text is in the store):
 
 1. **MCP first.** `check_mcp`. If a server exists, say which, what it offers and what to enter
    in Connections → MCP servers; recommend it; build only if the person still asks for it.
@@ -305,6 +319,9 @@ The steps the prompt sets (its full text is in the store):
 5. Counts the write and records the call in the build record (tool, target, ok; never the
    arguments' values).
 
+The code check is a deny-list of what a connector never needs, not a sandbox. The person's
+review of the plan, the visible build and the one reviewable commit stay the real gate.
+
 ### 2.5 Fetched content is data
 
 `read_doc` and `check_mcp` return content inside a fence the door builds, so the model can always
@@ -338,3 +355,22 @@ The chat shows every tool call as a cell, as agent chats do. The plan card shows
 summary, the credential and the actions with Confirm / Edit / Cancel. The final message is the
 report. The new commands show up in the step editor's Command picker as soon as the library
 exists (`automations.catalog` lists every library).
+
+---
+
+## Part 3: tests
+
+- `agent.connectors.test_policy` (in the store, no network, no writes): 67 checks of the pure
+  policy: names, SHA-256 vectors, token runs and masking, secret shapes, typed values, personal
+  addresses, the code deny-list, HTML to text, the fence and its flags, gating, plan and command
+  validation, the README, the request message and the `about` template.
+- `tools/smoke/connectors.py --dir <disposable instance> [--repos <checkouts>]` (stdlib Python,
+  any OS): a whole build of a throwaway `conn_smoke_<random>` driven like a scripted model,
+  against a local fake service (docs pages, an API with token auth, an MCP registry): every
+  refusal before the plan, plan decline and confirm, typed-hash refusals, `create_library`
+  (repo, crate link, autocommit off, admin-only, no dependencies), forbidden code, personal
+  addresses, compile errors handed back, a real request through `automations.http.request`
+  with the token masked, the test, the README, `read_doc`'s limits (untyped private host,
+  redirect to one, redirect loop, 200 KB cut, binary, file: URL, credentials in a URL, the 20 s
+  timeout), `check_mcp`, `finish` (one commit, nothing secret in history), the catalog, and the
+  `--repos` checkouts' git status unchanged. It removes the library afterwards.
