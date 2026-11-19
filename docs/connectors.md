@@ -1,10 +1,11 @@
 # Connectors: the contract, and how the agent builds one
 
-**Status:** reviewed 2026-11-19 (all eight design decisions accepted); the server side is built
-(`agent.connectors`: `tools`, `start`, `note_typed`, `confirm_plan`, `call`, `test_policy`) and
-tested (`tools/smoke/connectors.py`). Part 1 (K1) is the contract every connector follows. Part 2
-(K2) is the workflow the agent uses to build one: the prompt and the tool policy. The "Build a
-connector" button in the Automations app's Connections tab (K3) is next.
+**Status:** reviewed 2026-11-19 (all eight design decisions accepted) and built: the server side
+(`agent.connectors`: `start`, `note_typed`, `confirm_plan`, `call`, `tools`, `list`,
+`test_policy`) and the "Build a connector" plugin on the Automations app's Connections tab (K3,
+§2.7). Tested with a scripted model (`qa/5-connectors/REPORT.md`); runs with a real model are
+still to do. Part 1 (K1) is the contract every connector follows. Part 2 (K2) is the workflow the
+agent uses to build one: the prompt and the tool policy.
 
 A **connector** is a small Newbound library the agent writes when a person wants an automation to
 reach a service that has no MCP server. Each useful action of the service becomes one command
@@ -187,8 +188,9 @@ nothing else.
 Short, in this order: what the connector does (one paragraph), and that it needs the Automations
 app installed; the credential to create (§1.6);
 a table of commands (name, what it does, parameters, what it returns); an example step
-(`{"kind": "command", "lib": "conn_x", "ctl": "api", "cmd": "list_items", "params":
-{"base_url": "…", "token": "{{secret:x}}"}}`); what it doesn't cover; "Built by the Newbound agent
+(`{"kind": "command", "params": {"lib": "conn_x", "ctl": "api", "cmd": "list_items", "params":
+{"base_url": "…", "token": "{{secret:x}}"}}}`: a command step's `params` name the command, and
+its inner `params` are the command's arguments); what it doesn't cover; "Built by the Newbound agent
 on <date> from <docs URL>".
 
 ### 1.8 Platforms
@@ -349,12 +351,43 @@ crate only: `dev.dev.rebuild_lib conn_<service>` (scaffold + `Cargo.toml`), the 
 `flowlang::hotswap::load`. (For Marc: should `activate_lib` limit the api rewrite to the crate it
 activates?)
 
-### 2.7 What the person sees
+### 2.7 What the person sees: the plugin (K3)
 
-The chat shows every tool call as a cell, as agent chats do. The plan card shows the auth
-summary, the credential and the actions with Confirm / Edit / Cancel. The final message is the
-report. The new commands show up in the step editor's Command picker as soon as the library
-exists (`automations.catalog` lists every library).
+The `agent.connectors` control carries a `plugin` facet (target `automations.automations`,
+selector `.au-connector-slot`, the empty slot at the bottom of the Connections tab). It mounts
+only where the instance registers it (`dev.code.set_plugin` with name `agent-connectors`, or
+enabling it from `dev.plugins.available`); without the agent overlay, or unregistered, the slot
+stays empty and the Automations app is unchanged. It reuses the page's own `au-` classes (section
+head, table, the dialog anatomy, fields, the details switch), so `.au-hint` text follows the
+page's details switch, and the dialog has its own switch like the page's dialogs. Its own classes
+are `au-cx-*`.
+
+- **Connectors** section: every `conn_*` library (`agent.connectors.list`) with its service, a
+  dot and a line for its state (built, test not passing, build not finished), its action
+  commands, a count and its README link; then the row "Need a service that has no MCP server?
+  **Build a connector**".
+- **The dialog** (Settings-dialog style): Service, What should it do, Docs URL (optional), a
+  standing note never to type a credential, the model in use in the foot, Cancel and Start.
+- **Start** turns the same dialog into the build chat, the way the agent's other chats run inside
+  the page that hosts them (askrow): every tool call is a cell you can open (refusals in red), the
+  agent's words are cells, and a one-line composer sends replies (only hashes of credential-like
+  strings go to `note_typed`). The **plan card** shows the sign-in, the credential to create and
+  the actions, with Decline and Confirm plan (34 px buttons, the person's click only). The
+  **report card** shows the commands, what to add on the Credentials tab, the README link, and
+  any fetched text that tried to instruct the agent. Stop ends the turn after the current step;
+  closing during a turn asks first. The chat isn't kept after the dialog closes; the build record
+  and the library are.
+- The model must be able to call tools. With the agent's `claude_code` arm (text only; it runs its
+  own tools over MCP) Start answers with a sentence saying so instead of starting a build that
+  can't work.
+- The loop is the plugin's own (the agent's `chatTurn` would add the memory pack and the
+  `TOOL_BUDGET` of 10 rounds): `agent.llm.chat_llm` with the build's prompt and tools, 40 rounds a
+  turn, then a toolless wrap-up. `window.__agConnectorsModel(messages, tools)` replaces the model
+  in tests; `window.__agKeepaliveMs` sets the sign-in keepalive, as in the agent chat.
+
+The new commands show up in the step editor's Command picker as soon as the library exists
+(`automations.catalog` lists every library). A command step names them inside its `params`:
+`{"kind": "command", "params": {"lib": "conn_x", "ctl": "api", "cmd": "list_items", "params": {…}}}`.
 
 ---
 
