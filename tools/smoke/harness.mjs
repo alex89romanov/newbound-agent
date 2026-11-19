@@ -84,6 +84,9 @@ export async function login(base, { dir, user = "admin", password } = {}) {
     `&pass=${encodeURIComponent(pass)}`, { headers: { Cookie: `sessionid=${sid}` } })
     .then((x) => x.text());
   if (!/now logged in/.test(r)) throw new Error("login failed: " + r.slice(0, 160));
+  // The server may move the session to a new id at login; the reply names
+  // the one to keep (it also replaces an id it never issued).
+  try { const j = JSON.parse(r); if (j && j.sessionid) return String(j.sessionid); } catch (e) {}
   return sid;
 }
 
