@@ -1,0 +1,7 @@
+{"auth": "Every request sends the header Authorization: Bearer <token>. FakeSvc is reached at the address where it runs (the docs give no public URL), so each command takes base_url.",
+ "credential": {"name": "fakesvc_real", "kind": "token", "how_to_create": "In FakeSvc, Settings > API tokens: create a token with read and write (write is needed only for create_item). Add it on the Automations Credentials tab as fakesvc_real, kind Token."},
+ "actions": [
+  {"name": "list_items", "does": "Lists items, optionally only the first N", "params": "base_url, token, limit (optional number)", "returns": "items: [{id, title}], count"},
+  {"name": "get_item", "does": "Gets one item by its id", "params": "base_url, token, id", "returns": "item: {id, title}"},
+  {"name": "create_item", "does": "Creates an item with a title", "params": "base_url, token, title", "returns": "item: {id, title} (the new item)"}
+ ]}
