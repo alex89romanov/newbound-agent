@@ -1,8 +1,7 @@
 // The kanban's one autonomy switch: persist the SAME live setting the worker
 // reads. Enabling also starts the worker; disabling prevents NEW steps and
 // deliberately lets an already-running step finish (see worker_start).
-let api = crate::api::new();
-let saved = api.agent.model.set_setting("PLAN_AUTONOMY".to_string(), if enabled { "on".to_string() } else { "off".to_string() });
+let saved = crate::api::agent::model::set_setting("PLAN_AUTONOMY".to_string(), if enabled { "on".to_string() } else { "off".to_string() });
 if saved.try_get_string("status").unwrap_or_default() != "ok" {
     return saved;
 }
@@ -22,7 +21,7 @@ if actual != enabled {
     return e;
 }
 if enabled {
-    let started = api.agent.plan.worker_start();
+    let started = crate::api::agent::plan::worker_start();
     if started.try_get_string("status").unwrap_or_default() != "ok" {
         let mut e = DataObject::new();
         e.put_string("status", "err");

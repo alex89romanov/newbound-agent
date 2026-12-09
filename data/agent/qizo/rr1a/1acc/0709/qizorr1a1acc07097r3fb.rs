@@ -37,7 +37,6 @@ let lc = if lc_in.is_empty() { "accepted".to_string() } else { lc_in };
 if lc != "accepted" && lc != "in-progress" && lc != "proposed" {
     return fail("lifecycle must be accepted (runnable now), in-progress, or proposed (queued until the parent promotes it)");
 }
-let api = crate::api::new();
 let r = crate::agent::plan::compat::facet_read();
 if !r.try_get_boolean("exists").unwrap_or(false) {
     return fail("kb.plan has no memory facet");
@@ -128,7 +127,7 @@ entry.put_string("tags", &format!("plan,{}", lc));
 entry.put_string("confidence", "medium");
 entry.put_string("origin", "subtask");
 entry.put_boolean("work", true);
-let mut res = api.agent.archivist.remember("kb".to_string(), "plan".to_string(), entry, author);
+let mut res = crate::api::agent::archivist::remember("kb".to_string(), "plan".to_string(), entry, author);
 res.put_string("parent", &parent);
 res.put_string("lifecycle", &lc);
 res.put_int("depth", depth);

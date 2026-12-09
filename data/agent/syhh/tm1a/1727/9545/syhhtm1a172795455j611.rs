@@ -9,13 +9,12 @@ if !["pause", "stop", "resume", "clear"].contains(&action.as_str()) {
 if run_id.len()>160 || note.chars().count()>8000 {
     let mut o=DataObject::new(); o.put_string("status","err"); o.put_string("msg","run_id or note exceeds its bound"); return o;
 }
-let api=crate::api::new();
 let mut claim = claim;
 let mut item_checkpoint=DataObject::new();
 let mut last_run=String::new();
 let mut active_run=String::new();
 let mut lifecycle=String::new();
-let b=api.agent.plan.board();
+let b=crate::api::agent::plan::board();
 for x in b.get_array("entries").objects() {
     let e=x.object();
     if e.try_get_string("claim").unwrap_or_default()==claim {
@@ -62,7 +61,7 @@ if action=="resume" && (run_id.is_empty() || (run_id!=last_run && run_id!=active
     let mut o=DataObject::new();o.put_string("status","err");o.put_string("msg","resume requires the item's current or last run; choose its saved checkpoint rather than an unrelated history entry");return o;
 }
 if action=="resume" && !note.trim().is_empty() {
-    let nr=api.agent.plan.add_note(claim.clone(),note.clone(),nn_sessionid.clone());
+    let nr=crate::api::agent::plan::add_note(claim.clone(),note.clone(),nn_sessionid.clone());
     if nr.try_get_string("status").unwrap_or_default()!="ok" {let mut o=DataObject::new();o.put_string("status","err");o.put_string("msg", &format!("could not journal resume guidance: {}",nr.try_get_string("msg").unwrap_or_default()));return o;}
 }
 if action=="resume" {
@@ -79,18 +78,18 @@ if action=="resume" {
         d.put_array("runs",runs);rec.put_object("data",d);store.set_data("runtime","agent_plan_runs",rec);
     }
     drop(_guard);
-    let h=api.agent.plan.board_hash().get_string("hash");
-    let fresh=api.agent.plan.board();
+    let h=crate::api::agent::plan::board_hash().get_string("hash");
+    let fresh=crate::api::agent::plan::board();
     for x in fresh.get_array("entries").objects(){let e=x.object();if e.try_get_string("claim").unwrap_or_default()!=claim{continue;}
         if e.has("control") {
             let lifecycle=e.try_get_string("tags").unwrap_or_default();
             let to=if lifecycle.split(',').any(|t|t.trim()=="accepted"){"accepted"}else{"in-progress"};
-            let mr=api.agent.plan.move_item(claim.clone(),to.to_string(),h.clone(),nn_sessionid.clone());
+            let mr=crate::api::agent::plan::move_item(claim.clone(),to.to_string(),h.clone(),nn_sessionid.clone());
             if mr.try_get_string("status").unwrap_or_default()!="ok" {return mr;}
         }
     }
     if !resume_note.trim().is_empty() && note.trim().is_empty() {
-        let nr=api.agent.plan.add_note(resume_claim.clone(),format!("Resume guidance from the previous run:\n{}",resume_note),sid_for_note(&nn_sessionid));
+        let nr=crate::api::agent::plan::add_note(resume_claim.clone(),format!("Resume guidance from the previous run:\n{}",resume_note),sid_for_note(&nn_sessionid));
         if nr.try_get_string("status").unwrap_or_default()!="ok" {let mut o=DataObject::new();o.put_string("status","err");o.put_string("msg","could not carry pause guidance into the resumed turn");return o;}
     }
     // HAND OFF TO THE WORKER (2026-11): when plan autonomy is armed and the
@@ -102,10 +101,10 @@ if action=="resume" {
     // the worker steps it through the normal gate. With autonomy off the
     // turn runs here as before - step_item's plan step lock now refuses any
     // overlap with `busy`.
-    let ws = api.agent.plan.worker_status();
+    let ws = crate::api::agent::plan::worker_status();
     if ws.try_get_boolean("plan_autonomy").unwrap_or(false) && ws.try_get_boolean("alive").unwrap_or(false) {
         let cap = ws.try_get_int("max_steps").unwrap_or(20);
-        let b2 = api.agent.plan.board();
+        let b2 = crate::api::agent::plan::board();
         let arr = b2.get_array("entries");
         for i in 0..arr.len() {
             let mut e = match arr.try_get_object(i) { Ok(e) => e, Err(_) => continue };
@@ -134,12 +133,12 @@ if action=="resume" {
         }
         let mut o = DataObject::new(); o.put_string("status", "err"); o.put_string("msg", "plan item vanished from the board"); return o;
     }
-    let h=api.agent.plan.board_hash().get_string("hash");
+    let h=crate::api::agent::plan::board_hash().get_string("hash");
     let sid=nn_sessionid.clone();
-    let r=api.agent.plan.step_item(claim,h,nn_sessionid);
+    let r=crate::api::agent::plan::step_item(claim,h,nn_sessionid);
     let resume_ok = r.try_get_string("status").unwrap_or_default()=="ok" && !["gated","start_failed","needs_reapproval","defer_stale"].contains(&r.try_get_string("action").unwrap_or_default().as_str());
     // Preserve WHY work resumed, not just the fact that another turn ran.
-    let b2=api.agent.plan.board();
+    let b2=crate::api::agent::plan::board();
     let mut arr=b2.get_array("entries");
     for i in 0..arr.len(){let mut e=arr.get_object(i);if e.try_get_string("claim").unwrap_or_default()!=resume_claim{continue;}
         let mut receipt=DataObject::new();receipt.put_string("run_id",&resume_rid);receipt.put_string("note",&resume_note);

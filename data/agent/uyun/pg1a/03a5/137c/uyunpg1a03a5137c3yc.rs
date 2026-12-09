@@ -71,5 +71,4 @@ entry.put_string("confidence", "medium");
 // it admits ONLY entries flagged work:true. agent.plan.add_item is the todo
 // front-door, so it stamps the flag; insights never carry it and stay refused.
 entry.put_boolean("work", true);
-let api = crate::api::new();
-api.agent.archivist.remember("kb".to_string(), "plan".to_string(), entry, author)
+crate::api::agent::archivist::remember("kb".to_string(), "plan".to_string(), entry, author)
