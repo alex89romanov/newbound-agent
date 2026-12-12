@@ -199,7 +199,6 @@ fn parse_board(src: &str) -> Vec<DataObject> {
     v
 }
 fn read_facet() -> (String, String) {
-    let api = crate::api::new();
     let f = crate::agent::plan::compat::facet_read();
     (f.try_get_string("hash").unwrap_or_default(), f.try_get_string("source").unwrap_or_default())
 }

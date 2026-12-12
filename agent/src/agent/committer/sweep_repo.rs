@@ -64,7 +64,7 @@ fn sargs(v:&[&str])->DataArray{let mut a=DataArray::new();for s in v{a.push_stri
 fn okr(r:&DataObject)->bool{ r.get_string("status")=="ok" }
 fn outs(r:&DataObject)->String{ r.try_get_string("out").unwrap_or_default() }
 fn branch_state(repo:&str)->Option<(String,String,i64)>{
-    let st = crate::api::new().dev.git.read(repo.to_string(),"status".to_string(),sargs(&["--porcelain=v2","--branch"]));
+    let st = crate::api::dev::git::read(repo.to_string(),"status".to_string(),sargs(&["--porcelain=v2","--branch"]));
     if !okr(&st){ return None; }
     let (mut branch,mut upstream,mut ahead)=(String::new(),String::new(),0i64);
     for line in outs(&st).lines(){
@@ -124,7 +124,7 @@ r.put_string("branch",&branch);
 if branch=="master"||branch=="main"||branch=="(detached)"{ r.put_string("result","refused_default_branch"); return r; }
 
 // every dirty path, named and grouped
-let ss = crate::api::new().dev.git.store_status(repo.clone());
+let ss = crate::api::dev::git::store_status(repo.clone());
 if !okr(&ss){ r.put_string("result","store_status_failed"); r.put_string("err",&ss.try_get_string("msg").unwrap_or_default()); return r; }
 if !ss.has("other_paths"){
     // the running core predates commit_paths / complete path reporting: do
@@ -214,7 +214,7 @@ if upstream.is_empty(){ r.put_string("push","unpublished_branch"); }
 else {
     let ahead2 = if keys.is_empty(){ ahead } else { branch_state(&repo).map(|x|x.2).unwrap_or(0) };
     if ahead2>0 {
-        let p = crate::api::new().dev.git.remote_op(repo.clone(),"push".to_string(),sargs(&[]));
+        let p = crate::api::dev::git::remote_op(repo.clone(),"push".to_string(),sargs(&[]));
         if okr(&p){ pushed=true; } else { r.put_string("push_err",&p.try_get_string("msg").unwrap_or_default()); }
     }
 }

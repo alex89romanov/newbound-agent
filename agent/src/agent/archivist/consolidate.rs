@@ -70,8 +70,7 @@ if turns.len() == 0 {
 
 // The extraction prompt is this control's own `prompt` facet - journaled,
 // tunable without a rebuild. Missing = fail loud, never a silent no-op.
-let api = crate::api::new();
-let selfid = api.dev.editcontrol.lookup_id("agent".to_string(), "archivist".to_string());
+let selfid = crate::api::dev::editcontrol::lookup_id("agent".to_string(), "archivist".to_string());
 let sp = store.get_data("agent", &selfid).get_object("data");
 if !sp.has("prompt") || sp.get_string("prompt").trim().is_empty() {
     let mut o = DataObject::new();

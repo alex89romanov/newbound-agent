@@ -52,7 +52,7 @@ pub fn continuity_status(claim: String) -> DataObject {
 // structured checkpoint are durable; runtime run history is an optional,
 // bounded detail facet. Never changes lifecycle or treats recovery as consent.
 let mut out = DataObject::new();
-let b = crate::api::new().agent.plan.board();
+let b = crate::api::agent::plan::board();
 let mut found = false;
 for x in b.get_array("entries").objects() {
     let e = x.object();

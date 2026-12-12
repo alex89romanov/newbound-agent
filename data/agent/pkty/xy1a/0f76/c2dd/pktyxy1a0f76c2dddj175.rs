@@ -78,7 +78,7 @@
             wire_len));
     }
     // app app exec on the far peer; app.app.exec id is genesis-fixed.
-    let res = crate::API.peer.service.exec(uuid.clone(), "app".to_string(), "exec".to_string(), d.get_object("params"));
+    let res = crate::api::peer::service::exec(uuid.clone(), "app".to_string(), "exec".to_string(), d.get_object("params"));
     let status = res.try_get_string("status").unwrap_or_default();
     if status == "err" {
         return err_out(&format!("REMOTE arm: peer {}: {}",

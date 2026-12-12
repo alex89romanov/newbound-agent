@@ -68,7 +68,6 @@ fn max_plan_steps() -> i64 {
     n
 }
 let mut out = DataObject::new();
-let api = crate::api::new();
 // ONE STEP AT A TIME (2026-11): every caller - plan worker, run_control
 // resume, a manual or agent call - passes through here, so this is where
 // concurrent turns are refused. The lock (agent.plan.step_lock) lives in
@@ -444,7 +443,7 @@ if e.has("source") {
             let sc = srcptr.get_string("ctl");
             let sf = srcptr.get_string("facet");
             let sh = srcptr.get_string("hash");
-            let cur = api.dev.code.read_control_facet(sl.clone(), sc.clone(), sf.clone());
+            let cur = crate::api::dev::code::read_control_facet(sl.clone(), sc.clone(), sf.clone());
             let now_h = cur.get_string("hash");
             if !now_h.is_empty() && now_h != sh {
                 out.put_string("status", "ok");
