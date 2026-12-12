@@ -19,7 +19,7 @@ if unit.is_empty() { return fail("unit must name the change group (lib.ctl, lib,
 // --- the group's changes -------------------------------------------------------
 let mut changes = changes;
 if changes.len()==0 {
-    let ss = crate::api::new().dev.git.store_status(repo.clone());
+    let ss = crate::api::dev::git::store_status(repo.clone());
     if !okr(&ss){ return fail(&format!("store_status failed: {}", ss.try_get_string("msg").unwrap_or_default())); }
     if let Ok(a) = ss.get_object("groups").try_get_array(&unit){ changes = a; }
 }
@@ -42,13 +42,13 @@ if n > 200 { listing.push_str(&format!("...and {} more\n", n-200)); }
 
 // --- the diff over exactly those paths (tracked edits and deletions; a new
 // file shows in the listing only), capped ---------------------------------------
-let d = crate::api::new().dev.git.read(repo.clone(), "diff".to_string(), dargs);
+let d = crate::api::dev::git::read(repo.clone(), "diff".to_string(), dargs);
 let mut diff = if okr(&d){ outs(&d) } else { String::new() };
 let diff_truncated = diff.chars().count() > 12000;
 if diff_truncated { diff = diff.chars().take(12000).collect(); diff.push_str("\n...[diff truncated]..."); }
 
 // --- house style: recent subjects ----------------------------------------------
-let lg = crate::api::new().dev.git.read(repo.clone(), "log".to_string(), sargs(&["-8","--format=%s"]));
+let lg = crate::api::dev::git::read(repo.clone(), "log".to_string(), sargs(&["-8","--format=%s"]));
 let style = if okr(&lg){ outs(&lg) } else { String::new() };
 let sibs = if siblings.trim().is_empty(){ "none".to_string() } else { siblings.trim().to_string() };
 

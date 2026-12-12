@@ -140,7 +140,25 @@ let mut turns: Vec<(String, String)> = Vec::new();
 for i in 0..messages.len() {
     let m = messages.get_object(i);
     let role = m.try_get_string("role").unwrap_or_default();
-    let content = m.try_get_string("content").unwrap_or_default();
+    let mut content = m.try_get_string("content").unwrap_or_default();
+    // VISION: the CLI takes text on stdin, so an attached image cannot ride
+    // as pixels. Name each path in the text instead; a delegate with the
+    // Read tool (CLAUDE_CODE_TOOLS=Read) opens the file and sees it.
+    if let Ok(imgs) = m.try_get_array("images") {
+        let mut paths: Vec<String> = Vec::new();
+        for j in 0..imgs.len() {
+            let d = imgs.get_property(j);
+            if d.is_string() {
+                let p = d.string();
+                if !p.trim().is_empty() { paths.push(p.trim().to_string()); }
+            }
+        }
+        if !paths.is_empty() {
+            if !content.is_empty() { content.push_str("\n\n"); }
+            content.push_str("[ATTACHED IMAGES - not shown inline; open each path with the Read tool to see it]\n");
+            for p in paths { content.push_str(&format!("- {}\n", p)); }
+        }
+    }
     if content.is_empty() { continue; }
     if role == "system" {
         if !system.is_empty() { system.push_str("\n\n"); }

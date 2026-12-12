@@ -19,7 +19,7 @@ for repo in areg.get_keys(){
     let dev_ac = matches!(e.try_get_boolean("autocommit"),Ok(true));
     r.put_boolean("dev_autocommit",dev_ac);
     r.put_string("role",&e.try_get_string("role").unwrap_or_default());
-    let st = crate::api::new().dev.git.read(repo.clone(),"status".to_string(),sargs(&["--porcelain=v2","--branch"]));
+    let st = crate::api::dev::git::read(repo.clone(),"status".to_string(),sargs(&["--porcelain=v2","--branch"]));
     let mut branch=String::new(); let mut dirty=false;
     if okr(&st){ for line in outs(&st).lines(){
         if let Some(rest)=line.strip_prefix("# branch.head "){ branch=rest.trim().to_string(); }

@@ -150,6 +150,8 @@ for (e, origin) in v {
     for k in ["detail", "tags", "confidence", "author", "subject"] {
         if e.has(k) { out.put_string(k, &ndata::data::Data::as_string(e.get_property(k))); }
     }
+    // a relation claim (a hand-drawn link) carries rel: {from, to, kind}
+    if let Ok(rel) = e.try_get_object("rel") { out.put_object("rel", rel.deep_copy()); }
     let t0 = if e.has("time") { e.try_get_int("time").unwrap_or(0) } else { 0 };
     out.put_int("time", t0);
     out.put_int("age_days", if t0 > 0 { (now - t0) / 86_400_000 } else { -1 });

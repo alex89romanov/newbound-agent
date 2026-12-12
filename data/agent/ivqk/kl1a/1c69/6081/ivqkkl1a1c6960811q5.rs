@@ -35,8 +35,7 @@ match op.as_str() {
     "retire" => {
         if lib != LIB || ns != NS { return err("retire applies to kb/plan only"); }
         if !has_index(&lib, &ns) { return err("the board has not been imported into records; nothing may be retired"); }
-        let api = crate::api::new();
-        let r = api.dev.code.read_control_facet("kb".to_string(), "plan".to_string(), "memory".to_string());
+        let r = crate::api::dev::code::read_control_facet("kb".to_string(), "plan".to_string(), "memory".to_string());
         let exists = r.try_get_boolean("exists").unwrap_or(false);
         let src = if exists { r.try_get_string("source").unwrap_or_default() } else { String::new() };
         let legacy = legacy_entries().map(|a| a.len() as i64).unwrap_or(-1);
@@ -74,7 +73,7 @@ match op.as_str() {
             let back = std::fs::read_to_string(&path).unwrap_or_default();
             if back != src { return err("the backup did not read back equal; nothing was changed"); }
             o.put_string("backup", &path);
-            let w = api.dev.code.patch_control_facet("kb".to_string(), "plan".to_string(), "memory".to_string(), String::new(), "[]".to_string(), r.try_get_string("hash").unwrap_or_default(), "retire the legacy plan monolith (records are the board)".to_string(), "plan-store".to_string(), String::new());
+            let w = crate::api::dev::code::patch_control_facet("kb".to_string(), "plan".to_string(), "memory".to_string(), String::new(), "[]".to_string(), r.try_get_string("hash").unwrap_or_default(), "retire the legacy plan monolith (records are the board)".to_string(), "plan-store".to_string(), String::new());
             if w.try_get_string("status").unwrap_or_default() != "ok" {
                 let mut e = err("emptying the facet failed; the backup was written, the journal was left alone");
                 e.put_object("write", w); e.put_string("backup", &path);

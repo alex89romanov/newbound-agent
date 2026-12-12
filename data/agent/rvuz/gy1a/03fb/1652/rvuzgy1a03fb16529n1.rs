@@ -99,8 +99,21 @@ if target.is_empty() {
   const done = (ok, err) => { try { IOUtils.writeUTF8(DIR + "/shot.out", JSON.stringify({ok: ok, err: err || ""})); } catch (e) {} };
   const withTimeout = (p, ms, label) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("TIMEOUT " + label)), ms))]);
   try {
-    const bc = BrowsingContext.getCurrentTopByBrowserId(BINDID);
-    if (!bc) { done(false, "no tab for browser id " + BINDID); return "started"; }
+    // bind.id holds a BROWSER id on a current build, but an older installed
+    // binary latches the BROWSING-CONTEXT id instead (seen: tab browserId 2,
+    // bc id 3, bind.id 3). Resolve either, then fall back to the front tab.
+    let bc = BrowsingContext.getCurrentTopByBrowserId(BINDID);
+    if (!bc) {
+      const c = BrowsingContext.get(BINDID);
+      if (c && c.isContent && !c.isDiscarded) bc = c.top;
+    }
+    if (!bc) {
+      try {
+        const w = Services.wm.getMostRecentWindow("navigator:browser");
+        if (w && w.gBrowser) bc = w.gBrowser.selectedBrowser.browsingContext;
+      } catch (e) {}
+    }
+    if (!bc) { done(false, "no tab for bind id " + BINDID + " (not a browser id, not a live browsing-context id, and no front tab)"); return "started"; }
     const wgp = bc.currentWindowGlobal;
     if (!wgp) { done(false, "no currentWindowGlobal for " + BINDID); return "started"; }
     const rect = new DOMRect(0, 0, W, H);

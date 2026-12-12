@@ -1,4 +1,3 @@
-let api = crate::api::new();
 let mut out = DataObject::new();
 let mut checks = DataArray::new();
 let mut all_ok = true;
@@ -9,33 +8,33 @@ let mut check = |name: &str, ok: bool, detail: String| {
 };
 let st = |o: &DataObject| o.try_get_string("status").unwrap_or_default();
 let msg = |o: &DataObject| o.try_get_string("msg").unwrap_or_default();
-let b0 = api.agent.plan.board();
+let b0 = crate::api::agent::plan::board();
 let n0 = b0.get_array("entries").len();
 check("board reads from records", b0.try_get_string("storage").unwrap_or_default() == "records", format!("{} entries, hash {}", n0, b0.get_string("hash")));
 let t = flowlang::flowlang::system::time::time();
 let c1 = format!("plan-split cutover test item {}", t);
 let c2 = format!("plan-split cutover test subtask {}", t);
-let r = api.agent.plan.add_item(c1.clone(), "throwaway".to_string(), "".to_string(), "".to_string());
+let r = crate::api::agent::plan::add_item(c1.clone(), "throwaway".to_string(), "".to_string(), "".to_string());
 check("add_item files a record", st(&r) == "ok" && r.has("item_id"), r.to_string());
-let r = api.agent.plan.add_item(c1.clone(), "".to_string(), "".to_string(), "".to_string());
+let r = crate::api::agent::plan::add_item(c1.clone(), "".to_string(), "".to_string(), "".to_string());
 check("duplicate claim refused", st(&r) == "err", msg(&r));
-let h1 = api.agent.plan.board_hash().get_string("hash");
-let r = api.agent.plan.add_note(c1.clone(), "first note".to_string(), "".to_string());
+let h1 = crate::api::agent::plan::board_hash().get_string("hash");
+let r = crate::api::agent::plan::add_note(c1.clone(), "first note".to_string(), "".to_string());
 check("add_note appends", st(&r) == "ok" && r.try_get_int("notes").unwrap_or(0) == 1, r.to_string());
 let snap = compat::facet_read();
 let h2 = snap.get_string("hash");
 // Per-item move: h1 is older than the board hash (a note landed since), but
 // the item's record has not changed since h1, so the move goes through.
-let r = api.agent.plan.move_item(c1.clone(), "accepted".to_string(), h1.clone(), "".to_string());
+let r = crate::api::agent::plan::move_item(c1.clone(), "accepted".to_string(), h1.clone(), "".to_string());
 check("move_item accepts an older board hash when the item is unchanged", st(&r) == "ok" && r.try_get_int("changed").unwrap_or(0) == 1, r.to_string());
 // The item itself has now changed after h1: the same base is stale.
-let r = api.agent.plan.move_item(c1.clone(), "done".to_string(), h1.clone(), "".to_string());
+let r = crate::api::agent::plan::move_item(c1.clone(), "done".to_string(), h1.clone(), "".to_string());
 check("move_item refuses a base older than the item's last change", msg(&r) == "stale_base" && r.try_get_string("scope").unwrap_or_default() == "item", r.to_string());
-let r = api.agent.plan.move_item(c1.clone(), "done".to_string(), "r999999999".to_string(), "".to_string());
+let r = crate::api::agent::plan::move_item(c1.clone(), "done".to_string(), "r999999999".to_string(), "".to_string());
 check("move_item refuses a base ahead of the board", msg(&r) == "stale_base", r.to_string());
-let r = api.agent.plan.add_subtask(c1.clone(), c2.clone(), "".to_string(), "proposed".to_string(), "".to_string());
+let r = crate::api::agent::plan::add_subtask(c1.clone(), c2.clone(), "".to_string(), "proposed".to_string(), "".to_string());
 check("add_subtask under the accepted item", st(&r) == "ok", r.to_string());
-let r = api.agent.plan.add_note(c1.clone(), "second note".to_string(), "".to_string());
+let r = crate::api::agent::plan::add_note(c1.clone(), "second note".to_string(), "".to_string());
 check("second note", r.try_get_int("notes").unwrap_or(0) == 2, r.to_string());
 // A writer holding the OLD snapshot changes a different item: must succeed.
 let arr = DataObject::try_from_string(&format!("{{\"a\": {} }}", snap.get_string("source"))).unwrap().get_array("a");
@@ -52,7 +51,7 @@ if other_claim.is_empty() {
 for i in 0..arr.len() { let mut e = arr.get_object(i); if e.get_string("claim") == c1 { e.put_string("detail", "clobber"); } }
 let w = compat::facet_write("".into(), "".into(), "".into(), "".into(), arr.to_string(), h2.clone(), "".into(), "".into(), "".into());
 check("old snapshot, same item: stale_base", msg(&w) == "stale_base", w.to_string());
-let b = api.agent.plan.board();
+let b = crate::api::agent::plan::board();
 let (mut ok1, mut ok2, mut d) = (false, false, String::new());
 for x in b.get_array("entries").objects() { let e = x.object(); let c = e.get_string("claim");
     if c == c1 {
@@ -64,7 +63,7 @@ for x in b.get_array("entries").objects() { let e = x.object(); let c = e.get_st
 }
 check("item kept its lifecycle, detail and both notes", ok1, d);
 check("subtask linked to its parent", ok2, String::new());
-let ew = api.agent.archivist.epistemic_work();
+let ew = crate::api::agent::archivist::epistemic_work();
 check("epistemic_work sees the accepted item", ew.try_get_int("plan").unwrap_or(0) >= 1, format!("plan={}", ew.try_get_int("plan").unwrap_or(-1)));
 // Cleanup: remove the probe field and the two test items.
 {
@@ -94,7 +93,7 @@ check("epistemic_work sees the accepted item", ew.try_get_int("plan").unwrap_or(
     store::write_rec("kb", &store::index_id("plan"), idx);
     check("test items removed", dropped == 2, format!("{} removed", dropped));
 }
-let n1 = api.agent.plan.board().get_array("entries").len();
+let n1 = crate::api::agent::plan::board().get_array("entries").len();
 check("board back to its starting size", n1 == n0, format!("{} -> {}", n0, n1));
 if let Some(le) = store::legacy_entries() {
     let v = store::compare("kb", "plan", &le);
@@ -102,6 +101,6 @@ if let Some(le) = store::legacy_entries() {
 }
 out.put_string("status", "ok");
 out.put_boolean("all_ok", all_ok);
-out.put_string("hash", &api.agent.plan.board_hash().get_string("hash"));
+out.put_string("hash", &crate::api::agent::plan::board_hash().get_string("hash"));
 out.put_array("checks", checks);
 out
