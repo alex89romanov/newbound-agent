@@ -2,53 +2,14 @@ use ndata::dataobject::DataObject;
 use ndata::dataarray::DataArray;
 use flowlang::datastore::DataStore;
 pub fn execute(o: DataObject) -> DataObject {
-    use std::panic;
-    for p in ["name", "dataset", "base", "rank", "steps"] {
-        if !o.has(p) {
-            let mut e = DataObject::new();
-            e.put_string("status", "err");
-            e.put_string("msg", &format!("missing required parameter: {}", p));
-            let mut result_obj = DataObject::new();
-            result_obj.put_object("a", e);
-            return result_obj;
-        }
-    }
-    let ax = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+    ::flowlang::rustcmd::guard(&o, &["name", "dataset", "base", "rank", "steps"], || {
         let arg_0: String = o.get_string("name");
         let arg_1: String = o.get_string("dataset");
         let arg_2: String = o.get_string("base");
         let arg_3: i64 = o.get_int("rank");
         let arg_4: i64 = o.get_int("steps");
         sft_run(arg_0, arg_1, arg_2, arg_3, arg_4)
-    }));
-    match ax {
-        Ok(ax) => {
-            let mut result_obj = DataObject::new();
-    result_obj.put_object("a", ax);
-            result_obj
-        }
-        Err(err) => {
-            let mut err_obj = DataObject::new();
-            err_obj.put_string("status", "err");
-
-            let msg = if let Some(s) = err.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = err.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "Unknown panic occurred".to_string()
-            };
-
-            err_obj.put_string("msg", &msg);
-            // Wrapped in the same `a` envelope a successful return uses.
-            // Unwrapped, callers that unpack the envelope (newbound's
-            // format_result, for one) report an opaque 500 — "Not an object:
-            // DString(\"err\")" — instead of this message.
-            let mut result_obj = DataObject::new();
-            result_obj.put_object("a", err_obj);
-            result_obj
-        }
-    }
+    })
 }
 
 pub fn sft_run(name: String, dataset: String, base: String, rank: i64, steps: i64) -> DataObject {
