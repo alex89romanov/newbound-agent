@@ -87,7 +87,7 @@ let mut all: Vec<(String, String, String)> = Vec::new();
 let mut ctls: HashSet<String> = HashSet::new();
 let mut libs: HashSet<String> = HashSet::new();
 let lib_list = catch_unwind(|| {
-    let ls = crate::api::new().app.app.libs();
+    let ls = crate::api::app::app::libs();
     let mut ids = Vec::new();
     for i in 0..ls.len() {
         let e = ls.get_property(i);
