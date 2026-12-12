@@ -81,5 +81,5 @@ let js = format!(
     "(function(){{var q={jq}.toLowerCase();var out=[];var all=document.querySelectorAll('*');for(var i=0;i<all.length;i++){{var e=all[i];if(e.children.length)continue;var t=(e.textContent||'').replace(/\\s+/g,' ').trim();if(t&&t.toLowerCase().indexOf(q)>=0){{var d=e.tagName.toLowerCase();var id=e.id?'#'+e.id:'';var cn=(''+(e.className||'')).trim().split(/\\s+/).filter(Boolean).slice(0,2).map(function(x){{return '.'+x;}}).join('');out.push({{el:d+id+cn,text:t.slice(0,200)}});}}}}return {{count:out.length,matches:out.slice(0,50)}};}})()",
     jq = jq
 );
-crate::api::new().agent.browser.eval(js, 15000)
+crate::api::agent::browser::eval(js, 15000)
 }
