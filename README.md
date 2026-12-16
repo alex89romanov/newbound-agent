@@ -20,6 +20,8 @@ The agent is a plugin, optional by design. This repo is the durable home
 of the harness; the platform lives in the newbound repo and knows nothing
 about this one.
 
+Docs: [user guide](docs/guide.md) · [how it works](docs/how-it-works.md).
+
 ## Setup — one command
 
 Check this repo out (github.com/mraiser/newbound-agent) next to a
