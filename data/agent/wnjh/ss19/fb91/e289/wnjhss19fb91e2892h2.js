@@ -125,39 +125,135 @@ const PAD_TOOL_DEFS = [
 
 async function init(host) {
   // ── tabs ─────────────────────────────────────────────────────────────
-  for (const tab of host.querySelectorAll(".ag-tab")) {
-    tab.addEventListener("click", () => {
-      for (const t of host.querySelectorAll(".ag-tab")) t.classList.toggle("on", t === tab);
-      for (const p of host.querySelectorAll(".ag-pane")) p.hidden = p.dataset.pane !== tab.dataset.tab;
-      if (tab.dataset.tab === "memory") loadDomains();
-      if (tab.dataset.tab === "prompts") loadPrompts();
-      if (tab.dataset.tab === "mind") loadMind();
-    });
+  function showTab(name) {
+    for (const t of host.querySelectorAll(".ag-tab")) {
+      t.classList.toggle("on", t.dataset.tab === name);
+      t.setAttribute("aria-selected", t.dataset.tab === name ? "true" : "false");
+    }
+    for (const p of host.querySelectorAll(".ag-pane")) p.hidden = p.dataset.pane !== name;
+    if (name === "memory") loadDomains();
+    if (name === "prompts") loadPrompts();
+    if (name === "mind") loadMind();
   }
+  for (const tab of host.querySelectorAll(".ag-tab")) {
+    tab.addEventListener("click", () => showTab(tab.dataset.tab));
+  }
+
+  // ── the header (DESIGN.md §X.2). TODO(app:header): drawn locally until the
+  // shared control exists. ──
+  const head = host.querySelector(".ag-head");
+  // tabs (14px) share a baseline with the title (16px): measure, then nudge
+  // the tab text down by the difference. Fonts load late, so measure again.
+  function alignTabs() {
+    const ttl = head.querySelector(".ag-ttl"), span = head.querySelector(".ag-tab span");
+    const nav = head.querySelector(".ag-tabs");
+    if (!ttl || !span || !ttl.offsetParent) return;
+    const base = (el) => {
+      const m = document.createElement("i");
+      m.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      el.appendChild(m);
+      const y = m.getBoundingClientRect().top;
+      m.remove();
+      return y;
+    };
+    let n = 1;
+    nav.style.setProperty("--nudge", n + "px");
+    for (let k = 0; k < 4; k++) {
+      const d = base(ttl) - base(span);
+      if (Math.abs(d) < 0.25) break;
+      n = Math.max(0, n + 2 * d);
+      nav.style.setProperty("--nudge", n + "px");
+    }
+  }
+  // app:home draws ⌂ as a text glyph; the header uses the icon set's house
+  const homeA = head.querySelector(".ag-home");
+  if (homeA && !homeA.querySelector("svg")) homeA.innerHTML = '<svg aria-hidden="true"><use href="#agi-home"/></svg>';
+  // the tabs get their own row when they'd run into the right side (and on phones)
+  const pathEl = head.querySelector(".ag-path"), rightEl = head.querySelector(".ag-right");
+  function fitHeader() {
+    if (!head.offsetParent) return;
+    head.classList.remove("stack");
+    const last = head.querySelector(".ag-tab:last-child").getBoundingClientRect();
+    const need = window.innerWidth < 760 || last.right > rightEl.getBoundingClientRect().left;
+    head.classList.toggle("stack", need);
+    if (!need) alignTabs();
+  }
+  alignTabs();
+  fitHeader();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { alignTabs(); fitHeader(); });
+  const headRO = new ResizeObserver(() => fitHeader());
+  headRO.observe(head);
+  // popovers: one open at a time; its button again, ✕, Escape or a click
+  // outside closes it (DESIGN.md §X.12)
+  const pops = [
+    { btn: head.querySelector(".ag-gear"), pop: head.querySelector(".ag-gearpop"), onOpen: () => refreshArchivist() },
+    { btn: head.querySelector(".ag-help"), pop: head.querySelector(".ag-helppop") },
+  ];
+  function placePop(p) {
+    const hb = head.getBoundingClientRect(), bb = p.btn.getBoundingClientRect();
+    p.pop.style.right = Math.max(8, Math.round(hb.right - bb.right)) + "px";
+  }
+  function closePops(except) {
+    for (const p of pops) {
+      if (p === except || p.pop.hidden) continue;
+      p.pop.hidden = true;
+      p.btn.setAttribute("aria-expanded", "false");
+    }
+  }
+  for (const p of pops) {
+    p.btn.addEventListener("click", () => {
+      const open = p.pop.hidden;
+      closePops(p);
+      p.pop.hidden = !open;
+      p.btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) { placePop(p); p.onOpen && p.onOpen(); }
+    });
+    p.pop.querySelector(".ag-pop-x").addEventListener("click", () => { closePops(); p.btn.focus(); });
+  }
+  const onDocDown = (ev) => {
+    if (!ev.target.closest || ev.target.closest(".ag-pop, .ag-gear, .ag-help")) return;
+    closePops();
+  };
+  document.addEventListener("pointerdown", onDocDown);
+  host.querySelector(".ag-mindlink").addEventListener("click", () => { closePops(); showTab("mind"); });
+  // Show details (DESIGN.md §X.13): one switch for the app. Today it reveals
+  // the Mind tab's config keys (it replaces "Show config keys"; same saved
+  // setting), and marks the app .details for anything else that wants it.
+  const detailsSw = head.querySelector(".ag-details");
+  function setDetails(on) {
+    detailsSw.setAttribute("aria-checked", on ? "true" : "false");
+    host.classList.toggle("details", on);
+    host.querySelector('[data-pane="mind"] .mx')?.classList.toggle("showkeys", on);
+  }
+  setDetails((() => { try { return localStorage.getItem("ag-mind-showkeys") === "1"; } catch (e) { return false; } })());
+  detailsSw.addEventListener("click", () => {
+    const on = detailsSw.getAttribute("aria-checked") !== "true";
+    setDetails(on);
+    try { localStorage.setItem("ag-mind-showkeys", on ? "1" : "0"); } catch (e) {}
+  });
 
   // ── the archivist strip ──────────────────────────────────────────────
   const archQ = host.querySelector(".ag-arch-q");
   async function refreshArchivist() {
     const r = await invoke("agent", "archivist", "queue_status", {});
-    if (r instanceof Error || r.envelope.status !== "ok") { archQ.textContent = ""; return; }
+    if (r instanceof Error || r.envelope.status !== "ok") { archQ.textContent = "Queue unavailable"; return; }
     const n = r.envelope.queued ?? 0;
-    archQ.textContent = `archivist: ${n} turn${n === 1 ? "" : "s"} queued`;
+    archQ.textContent = n ? `${n} turn${n === 1 ? "" : "s"} queued` : "Nothing queued";
   }
   host.querySelector(".ag-sweep").addEventListener("click", async (ev) => {
     const btn = ev.currentTarget;
     btn.disabled = true;
-    btn.textContent = "sweeping…";
+    btn.textContent = "Sweeping…";
     const r = await invoke("agent", "archivist", "consolidate", {});
     btn.disabled = false;
-    btn.textContent = "sweep now";
+    btn.textContent = "Sweep now";
     const env = r instanceof Error ? { status: "err", msg: r.message } : r.envelope;
     note(host.querySelector(".ag-arch-note"), env.status === "ok"
-      ? `swept ${env.swept ?? 0} · filed ${env.filed ?? 0} · skipped ${env.skipped ?? 0}`
-      : `sweep failed: ${env.msg ?? "?"}`, env.status !== "ok");
+      ? `Swept ${env.swept ?? 0} · filed ${env.filed ?? 0} · skipped ${env.skipped ?? 0}`
+      : `Sweep failed: ${env.msg ?? "?"}`, env.status !== "ok");
     await refreshArchivist();
     if (!host.querySelector('[data-pane="memory"]').hidden) loadDomains();
   });
-  refreshArchivist();
 
   // ── chat: transcript + persistence ───────────────────────────────────
   const thread = host.querySelector(".ag-thread");
@@ -196,6 +292,36 @@ async function init(host) {
   }
   let sessId = null;        // minted server-side on the first save
   let customTitle = null;   // the user's rename, if any — always wins over sessTitle
+  let sessGroup = "";       // the open session's group ("" = none), from the index
+  // the chat title bar: [Group ▸] Title, then "today 14:02 · 6 turns"
+  const cbar = host.querySelector(".ag-cbar");
+  function dayWord(t) {
+    const d = new Date(t), now = new Date();
+    const y = new Date(now); y.setDate(now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return "today";
+    if (d.toDateString() === y.toDateString()) return "yesterday";
+    return null;
+  }
+  function updateCbar() {
+    const title = customTitle || (messages.length ? sessTitle(messages) : "New session");
+    cbar.querySelector(".ag-ctitle").textContent = title;
+    cbar.querySelector(".ag-ctitle").title = title;
+    const g = cbar.querySelector(".ag-cgroup");
+    g.textContent = sessGroup;
+    g.hidden = !sessGroup;
+    cbar.querySelector(".ag-csep").hidden = !sessGroup;
+    const first = transcript.find((c) => c.time);
+    const turns = transcript.filter((c) => c.kind === "user").length;
+    let meta = "";
+    if (first) {
+      const d = new Date(first.time), w = dayWord(first.time);
+      const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      meta = w ? `${w} ${hm}` : d.toLocaleDateString([], { month: "short", day: "numeric",
+        ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+    }
+    if (turns) meta += (meta ? " · " : "") + `${turns} turn${turns === 1 ? "" : "s"}`;
+    cbar.querySelector(".ag-cmeta").textContent = meta;
+  }
   // Saves are SERIALIZED on one chain: the pre-turn save, the reply's save,
   // and a rename can no longer overlap (overlapping saves could double-mint
   // ids or interleave writes). Each queued run writes the state current when
@@ -394,6 +520,7 @@ async function init(host) {
     thread.replaceChildren();
     for (const entry of transcript) thread.appendChild(cellEl(entry));
     thread.scrollTop = thread.scrollHeight;
+    updateCbar();
     await renderSessions();
   }
   function newSession() {
@@ -404,7 +531,9 @@ async function init(host) {
     messages = [];
     transcript = [];
     thread.replaceChildren();
+    updateCbar();
     renderSessions();
+    input.focus();
   }
   const sessListEl = host.querySelector(".ag-sess-list");
   // ── session drag-and-drop reorder ── the dragged id is shared between the
@@ -434,12 +563,11 @@ async function init(host) {
     clearDropMarks();
     await applySessOrder(ids);
   });
-  // ── session search ── the sidebar's search button opens a box; while it
-  // holds a query the list shows agent.chat.session_search's matches (title +
-  // excerpt) instead of the full index. Esc, the button, or an empty box
-  // restores the list.
-  const sessSearchBtn = host.querySelector(".ag-sess-search");
+  // ── session search ── the header's box (/ focuses it); while it holds a
+  // query the list shows agent.chat.session_search's matches (title +
+  // excerpt) instead of the full index. Esc or an empty box restores the list.
   const sessQEl = host.querySelector(".ag-sess-q");
+  const searchBox = head.querySelector(".ag-search");
   let sessQuery = "";
   let sessQTimer = null;
   let sessQSeq = 0;
@@ -485,17 +613,47 @@ async function init(host) {
     clearTimeout(sessQTimer);
     sessQTimer = setTimeout(renderSessions, sessQuery ? 250 : 0);
   }
-  sessSearchBtn.addEventListener("click", () => {
-    const show = sessQEl.hidden;
-    sessQEl.hidden = !show;
-    sessSearchBtn.classList.toggle("on", show);
-    if (show) sessQEl.focus(); else { sessQEl.value = ""; setSessQuery(""); }
+  function openSearch() {
+    head.classList.add("searching");
+    sessQEl.focus();
+    sessQEl.select();
+  }
+  sessQEl.addEventListener("focus", () => {
+    // the sessions live on the Chat tab: searching from another tab goes there
+    if (host.querySelector('[data-pane="chat"]').hidden) showTab("chat");
   });
-  sessQEl.addEventListener("input", () => setSessQuery(sessQEl.value));
+  sessQEl.addEventListener("input", () => {
+    searchBox.classList.toggle("has", !!sessQEl.value);
+    setSessQuery(sessQEl.value);
+  });
   sessQEl.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") { ev.preventDefault(); sessSearchBtn.click(); }
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      sessQEl.value = "";
+      searchBox.classList.remove("has");
+      setSessQuery("");
+      sessQEl.blur();
+    }
     if (ev.key === "Enter") { ev.preventDefault(); clearTimeout(sessQTimer); renderSessions(); }
   });
+  sessQEl.addEventListener("blur", () => { if (!sessQEl.value) head.classList.remove("searching"); });
+  head.querySelector(".ag-searchbtn").addEventListener("click", openSearch);
+  // "/" opens the search from anywhere outside a text field; Escape closes a popover
+  const onKey = (ev) => {
+    if (ev.key === "Escape" && pops.some((p) => !p.pop.hidden)) {
+      const open = pops.find((p) => !p.pop.hidden);
+      closePops();
+      open.btn.focus();
+      return;
+    }
+    if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const t = ev.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (!host.isConnected || !host.offsetParent) return;
+    ev.preventDefault();
+    openSearch();
+  };
+  document.addEventListener("keydown", onKey);
   async function renderSessions() {
     if (sessQuery) return renderSessSearch();
     const r = await invokeP("agent", "chat", "session_index", { op: "list", id: "", arg: "" });
@@ -675,39 +833,39 @@ async function init(host) {
     div.appendChild(body);
      // quiet meta row: timestamp (only when the entry has one — never invented)
     // + copy on user and agent messages. Tool/stage/snap/busy cells get nothing.
+    // The meta line sits UNDER the message (cellEl wraps the two in .ag-msg
+    // at its end): the user's Copy then time on the right, the agent's time
+    // then Copy on the left. Copy shows on hover.
+    let metaEl = null;
     const wantCopy = entry.kind === "agent" || entry.kind === "user";
     const wantTime = (entry.kind === "user" || entry.kind === "agent") && entry.time;
     if (wantCopy || wantTime) {
       const meta = document.createElement("div");
       meta.className = "ag-cell-meta";
+      let ts = null, cp = null;
       if (wantTime) {
-        const d = new Date(entry.time);
-        const ts = document.createElement("span");
+        ts = document.createElement("span");
         ts.className = "ag-cell-time";
-        const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        ts.textContent = d.toDateString() === new Date().toDateString()
-          ? t
-          : d.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) + " " + t;
-        ts.title = d.toLocaleString();
-        meta.appendChild(ts);
+        ts.textContent = msgTime(entry.time);
+        ts.title = new Date(entry.time).toLocaleString();
       }
       if (wantCopy) {
-        const cp = document.createElement("button");
+        cp = document.createElement("button");
         cp.type = "button";
         cp.className = "ag-cell-copy";
-        cp.textContent = "copy";
-        cp.title = entry.kind === "user" ? "copy this message"
-          : "copy this reply's Markdown";
+        cp.textContent = "Copy";
+        cp.title = entry.kind === "user" ? "Copy this message"
+          : "Copy this reply's Markdown";
         cp.onclick = async () => {
           // user cells: entry.typed is what was actually typed, without the
           // [ATTACHED FILES] block; older entries fall back to the full text.
           const ok = await copyText(entry.typed ?? entry.text ?? "");
-          cp.textContent = ok ? "✓ copied" : "copy failed";
-          setTimeout(() => { cp.textContent = "copy"; }, 1500);
+          cp.textContent = ok ? "Copied" : "Copy failed";
+          setTimeout(() => { cp.textContent = "Copy"; }, 1500);
         };
-        meta.appendChild(cp);
       }
-      div.appendChild(meta);
+      for (const el of (entry.kind === "user" ? [cp, ts] : [ts, cp])) if (el) meta.appendChild(el);
+      metaEl = meta;
     }
     // per-code-block copy: each fenced block in a user/agent cell gets its
     // own hover button (top-right). The button lives in a wrapper, never
@@ -815,7 +973,23 @@ async function init(host) {
         clampVisually(div, body);
       }
     }
+    if (metaEl) {
+      const wrap = document.createElement("div");
+      wrap.className = "ag-msg " + (entry.kind === "user" ? "me" : "them");
+      wrap.append(div, metaEl);
+      return wrap;
+    }
     return div;
+  }
+  // a message's time: "14:02" today, "Dec 7 · 16:40" before, with the year
+  // when it isn't this year
+  function msgTime(t) {
+    const d = new Date(t), now = new Date();
+    const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === now.toDateString()) return hm;
+    const opts = { month: "short", day: "numeric" };
+    if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
+    return d.toLocaleDateString([], opts) + " · " + hm;
   }
 
   // The dev session's clampOutput, adapted: defer until connected so
@@ -963,6 +1137,7 @@ async function init(host) {
     transcript.push(entry);
     thread.appendChild(cellEl(entry));
     thread.scrollTop = thread.scrollHeight;
+    updateCbar();
     persist();
     return entry;
   }
@@ -991,6 +1166,7 @@ async function init(host) {
         thread.replaceChildren();
         for (const entry of transcript) thread.appendChild(cellEl(entry));
         transientNote("Restored a chat that hadn't been saved.");
+        updateCbar();
         restored = true;
         await renderSessions();
         persist();   // save it (mints an id if none); backup is dropped on success, or the banner shows while signed out
@@ -1324,25 +1500,47 @@ async function init(host) {
   const form = host.querySelector(".ag-ask");
   const input = host.querySelector(".ag-input");
   const sendBtn = host.querySelector(".ag-send");
+  // Send is faded while there's nothing to send, and while a turn runs
+  let turnBusy = false;
+  function updateSend() {
+    sendBtn.disabled = turnBusy || (!input.value.trim() && !attachments.length);
+  }
+  // the box grows with its text (up to 40% of the window); a height set with
+  // the drag divider above it is its floor
+  function fitInput() {
+    const floor = parseInt(lsGet(INPUTH_KEY), 10) || 0;
+    input.style.height = "auto";
+    input.style.height = Math.max(floor, input.scrollHeight) + "px";
+  }
+  input.addEventListener("input", () => { fitInput(); updateSend(); });
+  // a click anywhere in the box (not on its buttons) puts the caret in the text
+  host.querySelector(".ag-comp").addEventListener("mousedown", (ev) => {
+    if (ev.target.closest("button, textarea, input")) return;
+    ev.preventDefault();
+    input.focus();
+  });
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     let message = input.value.trim();
     const typed = message;  // before the [ATTACHED FILES] block — copy uses this
-    if ((!message && !attachments.length) || sendBtn.disabled) return;
-    // disable BEFORE any await: a double Enter / double click would otherwise
-    // pass the disabled check twice while userP() is pending and start two turns.
-    sendBtn.disabled = true;
+    if ((!message && !attachments.length) || turnBusy) return;
+    // lock BEFORE any await: a double Enter / double click would otherwise
+    // pass the busy check twice while userP() is pending and start two turns.
+    turnBusy = true;
+    updateSend();
     // Fix 3: never start a turn on a dead session — the reply would be lost
     // silently. Keep the typed text, show the banner, and try to self-heal.
     const me0 = await userP();
     if (saveFailed || !signedIn(me0)) {
       showSaveBanner(signedIn(me0) ? (lastSaveMsg || "save failed") : "UNAUTHORIZED: write");
       recoverSave();
-      sendBtn.disabled = false;
+      turnBusy = false;
+      updateSend();
       return;
     }
     ownerName = userName(me0);
     input.value = "";
+    fitInput();
     let images = [];
     if (attachments.length) {
       const batch = attachments.splice(0);
@@ -1356,7 +1554,8 @@ async function init(host) {
         renderAttachments();
         pushCell({ kind: "agent", error: true,
           text: `attachment upload failed: ${e.message || e}` });
-        sendBtn.disabled = false;
+        turnBusy = false;
+        updateSend();
         return;
       }
     }
@@ -1427,7 +1626,8 @@ async function init(host) {
     } finally {
       stopKeepalive();
     }
-    sendBtn.disabled = false;
+    turnBusy = false;
+    updateSend();
     input.focus();
   });
   input.addEventListener("keydown", (ev) => {
@@ -1436,7 +1636,6 @@ async function init(host) {
       form.requestSubmit();
     }
   });
-  host.querySelector(".ag-clear").addEventListener("click", newSession);
 
   // ── attachments: 📎 button, drag & drop, pasted screenshots ──────────
   // Files upload through agent.chat.upload via a direct JSON POST to
@@ -1449,23 +1648,22 @@ async function init(host) {
   const fileInput = host.querySelector(".ag-file");
   const attachments = [];
   const fmtSize = (n) => n < 1024 ? `${n} B`
-    : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+    : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
   function renderAttachments() {
     attachStrip.innerHTML = "";
     attachStrip.hidden = attachments.length === 0;
     attachments.forEach((a, i) => {
       const chip = document.createElement("span");
-      chip.className = "ag-chip";
-      chip.textContent = `${a.name} (${fmtSize(a.size)}) `;
-      const x = document.createElement("button");
-      x.type = "button";
-      x.className = "ag-chip-x";
-      x.textContent = "✕";
-      x.title = "remove this attachment";
-      x.addEventListener("click", () => { attachments.splice(i, 1); renderAttachments(); });
-      chip.appendChild(x);
+      chip.className = "ag-achip";
+      chip.title = a.name;
+      chip.innerHTML = '<svg class="f" aria-hidden="true"><use href="#agi-file"/></svg><span class="n"></span><small></small>' +
+        '<button type="button" class="ag-ib" aria-label="Remove attachment"><svg aria-hidden="true"><use href="#agi-x"/></svg></button>';
+      chip.querySelector(".n").textContent = a.name;
+      chip.querySelector("small").textContent = fmtSize(a.size);
+      chip.querySelector("button").addEventListener("click", () => { attachments.splice(i, 1); renderAttachments(); });
       attachStrip.appendChild(chip);
     });
+    updateSend();
   }
   function addFiles(list) {
     for (const f of Array.from(list || [])) {
@@ -1889,7 +2087,6 @@ async function init(host) {
   let mReposEnabled = 0;
   let mDots = {};
   let mDotTips = {};             // sec -> the dot's tooltip (title + aria-label)
-  let mShowKeys = lsGet("ag-mind-showkeys") === "1";
   const mBaseVal = (k) => k === "@drive" ? String(mDrive ?? "") : (mSet[k] ? String(mSet[k].v ?? "") : "");
   const mCur = (k) => (k in mDraft ? mDraft[k] : mBaseVal(k));
   const mSetDraft = (k, v) => { if (String(v) === mBaseVal(k)) delete mDraft[k]; else mDraft[k] = String(v); };
@@ -2073,14 +2270,8 @@ async function init(host) {
       panes.append(pane);
     }
 
-    const sk = mx.querySelector(".mx-showkeys");
-    sk.checked = mShowKeys;
-    mx.classList.toggle("showkeys", mShowKeys);
-    sk.addEventListener("change", () => {
-      mShowKeys = sk.checked;
-      lsSet("ag-mind-showkeys", mShowKeys ? "1" : "0");
-      mx.classList.toggle("showkeys", mShowKeys);
-    });
+    // config keys follow the header's Show details switch (setDetails)
+    mx.classList.toggle("showkeys", host.classList.contains("details"));
 
     // drafts: every data-key field (friendly or raw) and the gate-mode view
     mx.addEventListener("input", (e) => {
@@ -2774,7 +2965,12 @@ async function init(host) {
     setTimeout(() => { if (el.textContent === text) el.textContent = ""; }, 6000);
   }
 
-  return { dispose() { window.removeEventListener("resize", onWinResize); } };
+  return { dispose() {
+    headRO.disconnect();
+    window.removeEventListener("resize", onWinResize);
+    document.removeEventListener("pointerdown", onDocDown);
+    document.removeEventListener("keydown", onKey);
+  } };
 }
 
   return init(ME, ME.DATA || {});
