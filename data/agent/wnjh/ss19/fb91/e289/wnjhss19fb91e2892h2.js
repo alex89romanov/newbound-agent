@@ -1097,9 +1097,23 @@ async function init(host) {
   // ── the tool model (the notebook's ceremony, this venue's chrome) ────
   const confirmEl = host.querySelector(".ag-confirm");
   const askConfirmed = new Set();
+  // Newbound's Alerts (on a Newbound that has them, mraiser/newbound#76):
+  // while this page is out of sight, a reply that took a while or a command
+  // waiting for your OK pops up on your other Newbound pages, or as a system
+  // notification. On an older Newbound app.alerts doesn't exist and the call
+  // fails quietly.
+  function nbAlert(kind, title, body) {
+    if (!document.hidden) return;
+    try {
+      invokeCommand("app", "alerts", "notify", { alert: { kind, title,
+        body: String(body ?? "").slice(0, 200), url: "../agent/index.html", tag: kind } }, () => {});
+    } catch (e) { /* no Alerts here */ }
+  }
   function askConfirm(cmdName, lite, msg) {
     return new Promise((done) => {
       confirmEl.hidden = false;
+      nbAlert("agent.approval", "Agent needs your OK",
+        lite ? `It wants to run ${cmdName} again.` : `It wants to run ${cmdName}.`);
       confirmEl.querySelector(".ag-confirm-msg").textContent = lite
         ? `run ${cmdName} again?`
         : (msg || `the agent wants to run ${cmdName} — type the command name to allow it:`);
@@ -1349,6 +1363,7 @@ async function init(host) {
     pushCell({ kind: "user", text: message, typed });
     const busy = pushCell({ kind: "busy", text: "thinking…" });
     const busyEl = thread.lastElementChild;
+    const turnStart = Date.now();
     startKeepalive();
     try {
       const core = await agent.corePrompt();
@@ -1393,6 +1408,7 @@ async function init(host) {
       busyEl.remove();
       transcript.splice(transcript.indexOf(busy), 1);
       pushCell({ kind: "agent", text });
+      if (Date.now() - turnStart >= 30000) nbAlert("agent.reply", "Agent replied", text);
       invoke("agent", "archivist", "log_turn", {
         venue: "agent-app", ask: message.slice(0, 4000),
         reply: (text ?? "").slice(0, 4000), tools: "", author: "agent-app",

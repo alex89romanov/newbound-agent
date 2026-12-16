@@ -120,6 +120,16 @@ tools/nb-call.py --list dev-code-              # discover
 tools/nb-call.py dev-code-search_commands '{"lib":"","ctl":"","query":"memory"}'
 ```
 
+## Alerts
+
+On a Newbound with Alerts (mraiser/newbound#76), the Agent chat raises two
+alerts while its page is out of sight (another tab, window or app): **Agent
+needs your OK** when it asks to run a command, and **Agent replied** when a
+reply that took 30 s or more arrives. They pop up on your other Newbound
+pages, or as a system notification. Both are on by default; Settings →
+Alerts turns them off. The kinds are declared in
+`data/agent/_ASSETS/alerts.json`. An older Newbound: nothing changes.
+
 ## The scratch pattern
 
 Scratch is instance-local (owner's rule, 2026-11-10): it is never linked
