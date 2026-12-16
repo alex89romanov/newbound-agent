@@ -59,12 +59,9 @@
 
   <main class="ag-main">
     <section class="ag-pane" data-pane="chat">
-      <aside class="ag-sessions">
-        <button class="ag-sess-new" title="start a fresh session — this one stays in the list">+ new session</button>
-        <div class="ag-sess-head">
-          <p class="lbl">previous sessions</p>
-        </div>
+      <aside class="ag-sessions" aria-label="Sessions">
         <div class="ag-sess-list"></div>
+        <div class="ag-toast" role="status" hidden><span>Session deleted.</span><button type="button" class="ag-btn secondary ag-undo">Undo</button></div>
       </aside>
       <div class="ag-sdiv" title="drag to resize the sessions sidebar — double-click to reset"></div>
       <div class="ag-chat-main">

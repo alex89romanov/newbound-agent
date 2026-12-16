@@ -123,40 +123,57 @@
 
 /* ── chat ── */
 [data-pane="chat"] { flex-direction: row; }
-.ag-sessions { width: 220px; flex: none; border-right: 1px solid var(--line);
-  padding: 14px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
-.ag-sess-new { text-align: left; background: none; border: 1px solid var(--line);
-  border-radius: 8px; padding: 6px 10px; color: var(--text-dim); cursor: pointer; }
-.ag-sess-new:hover { color: var(--text); }
-.ag-sess-list { display: flex; flex-direction: column; gap: 4px; }
-/* session search: the button beside the label opens the box; hits show a title + excerpt */
-.ag-sess-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ag-sess-head .lbl { margin: 0; }
-.ag-app .ag-sess-search { background: none; padding: 2px 8px; font-size: 12px; color: var(--text-dim); }
-.ag-app .ag-sess-search.on { color: var(--text); border-color: var(--accent, #f0a63c); }
-.ag-app .ag-sess-q { width: 100%; }
-.ag-sess-hit { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
-.ag-sess-hit-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ag-sess-hit-snip { font-size: 11px; color: var(--text-faint); overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.ag-sess-note { margin: 4px 2px; }
-.ag-sess { display: flex; align-items: stretch; gap: 4px; }
-.ag-sess-open { flex: 1; min-width: 0; text-align: left; background: none;
-  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
-  color: var(--text-dim); cursor: pointer; overflow: hidden; white-space: nowrap;
-  text-overflow: ellipsis; }
-.ag-sess.on .ag-sess-open { border-color: var(--accent, #f0a63c); color: var(--text);
-  background: var(--panel); }
-.ag-sess-del { flex: none; background: none; border: none; color: var(--text-faint);
-  cursor: pointer; }
-.ag-sess-del:hover { color: var(--bad, #c0564f); }
-.ag-sess.ag-drop-above { box-shadow: inset 0 2px 0 var(--accent, #f0a63c); }
-.ag-sess.dragging { opacity: 0.5; }
-/* opacity, not visibility: the pencil stays in the Tab order */
-.ag-app .ag-sess-ren { flex: none; background: none; border: none; padding: 0 2px; color: var(--text-faint); cursor: pointer; opacity: 0; }
-.ag-sess:hover .ag-sess-ren, .ag-sess.on .ag-sess-ren, .ag-app .ag-sess-ren:focus-visible { opacity: 1; }
-.ag-app .ag-sess-ren:hover { color: var(--accent, #f0a63c); }
-.ag-app .ag-sess-edit { flex: 1; min-width: 0; padding: 5px 9px; font: inherit; }
+/* ── the session list (DESIGN.md §X.4) ── */
+.ag-app .ag-sessions { width: 280px; flex: none; position: relative; display: flex; flex-direction: column;
+  background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; }
+.ag-app .ag-sess-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; scrollbar-width: thin;
+  scrollbar-color: var(--panel-3) transparent; }
+/* section labels: small uppercase mono; title, label and ⌂ share the 16px left line */
+.ag-app .ag-glbl { padding: 14px 16px 6px; font: 11px/1.5 var(--mono, ui-monospace, monospace); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--text-dim); }
+.ag-app .ag-sess-list > .ag-glbl:first-child { padding-top: 4px; }
+.ag-app .ag-found { padding: 12px 16px 6px; font-size: 13px; color: var(--text-dim); }
+/* rows: 40px; the 2px left border + 14px = the 16px line. Selected: grey +
+   amber bar. No buttons until hover, then ⋯ takes the time's place. */
+.ag-app .ag-srow { height: 40px; display: flex; align-items: center; padding: 0 14px; border-left: 2px solid transparent;
+  font-size: 13px; color: var(--text); cursor: pointer; outline: none; user-select: none; }
+.ag-app .ag-srow:hover, .ag-app .ag-srow:focus-visible, .ag-app .ag-srow.menu-open, .ag-app .ag-srow.editing { background: var(--panel-2); }
+.ag-app .ag-srow.on { background: var(--panel-2); border-left-color: var(--accent); }
+.ag-app .ag-srow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-app .ag-srow .tm { flex: none; margin-left: 12px; position: relative; top: .4px;
+  font: 11px var(--mono, ui-monospace, monospace); color: var(--text-dim); white-space: nowrap; }
+.ag-app .ag-srow .tm .pin { width: 12px; height: 12px; display: block; color: var(--text-dim); }
+.ag-app .ag-srow .more { display: none; width: 28px; height: 28px; margin: 0 -8px 0 8px; }
+.ag-app .ag-srow:hover .tm, .ag-app .ag-srow:focus-within .tm, .ag-app .ag-srow.menu-open .tm,
+.ag-app .ag-srow.editing .tm { display: none; }
+.ag-app .ag-srow:hover .more, .ag-app .ag-srow:focus-within .more, .ag-app .ag-srow.menu-open .more { display: inline-grid; }
+.ag-app .ag-srow.editing .more { display: none; }
+.ag-app .ag-srow .ag-sess-edit { flex: 1; min-width: 0; height: 28px; margin-left: -9px; padding: 0 8px;
+  border: 1px solid var(--accent); border-radius: 6px; background: var(--ground); color: var(--text);
+  font: 13px var(--sans, system-ui, sans-serif); outline: none; }
+/* search hits: title + time, then the matching words */
+.ag-app .ag-srow.two { height: auto; min-height: 40px; padding-top: 8px; padding-bottom: 8px;
+  flex-direction: column; align-items: stretch; }
+.ag-app .ag-srow .l1 { display: flex; align-items: center; min-width: 0; height: 20px; }
+.ag-app .ag-srow .snip { display: block; margin-top: 2px; font-size: 12px; color: var(--text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-app .ag-srow .snip b { color: var(--text); font-weight: 500; }
+/* the ⋯ menu */
+.ag-app .ag-menu { position: absolute; z-index: 20; width: 200px; padding: 4px; background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.6); }
+.ag-app .ag-mi { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
+  border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left;
+  font: 13px var(--sans, system-ui, sans-serif); cursor: pointer; white-space: nowrap; }
+.ag-app .ag-mi:hover, .ag-app .ag-mi:focus-visible, .ag-app .ag-mi.act { background: var(--panel-3); outline: none; }
+.ag-app .ag-mi.dang { color: var(--danger-text, #e08585); }
+.ag-app .ag-mi .arr { margin-left: auto; color: var(--text-dim); font-size: 11px; }
+.ag-app .ag-mi svg { width: 14px; height: 14px; flex: none; }
+.ag-app .ag-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+/* Session deleted. [Undo] */
+.ag-app .ag-toast { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 15; height: 40px;
+  display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; background: var(--panel-3);
+  border: 1px solid var(--line); border-radius: 10px; font-size: 13px; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+.ag-app .ag-toast .ag-btn { height: 28px; margin-left: auto; }
 .ag-sdiv { flex: none; width: 6px; cursor: col-resize; align-self: stretch;
   margin-left: -3px; background: transparent; }
 .ag-sdiv:hover, .ag-sdiv.drag { background: var(--accent, #f0a63c); opacity: 0.35; }

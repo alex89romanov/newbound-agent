@@ -303,7 +303,9 @@ async function init(host) {
     return null;
   }
   function updateCbar() {
-    const title = customTitle || (messages.length ? sessTitle(messages) : "New session");
+    // the list's title when the index has this session, so both always agree
+    const ix = sessId ? sessIndex.find((x) => x.id === sessId) : null;
+    const title = customTitle || (ix && ix.title) || (messages.length ? sessTitle(messages) : "New session");
     cbar.querySelector(".ag-ctitle").textContent = title;
     cbar.querySelector(".ag-ctitle").title = title;
     const g = cbar.querySelector(".ag-cgroup");
@@ -535,76 +537,387 @@ async function init(host) {
     renderSessions();
     input.focus();
   }
+  // ── the session list (DESIGN.md §X.4): pinned first, then a date list —
+  // today / yesterday / this week / older. Rows are 40px: title on the left,
+  // time on the right; hovering swaps the time for a ⋯ menu. Pin replaced
+  // drag-to-reorder (the server's reorder op stays, unused).
+  const sessAsideEl = host.querySelector(".ag-sessions");
   const sessListEl = host.querySelector(".ag-sess-list");
-  // ── session drag-and-drop reorder ── the dragged id is shared between the
-  // per-row handlers (wired in renderSessions) and these container handlers,
-  // which are attached ONCE so re-renders never stack listeners.
-  let dragSid = null;
-  const clearDropMarks = () => {
-    for (const el of sessListEl.querySelectorAll(".ag-drop-above")) el.classList.remove("ag-drop-above");
+  const svgUse = (id, cls) => `<svg${cls ? ` class="${cls}"` : ""} aria-hidden="true"><use href="#agi-${id}"/></svg>`;
+  let sessIndex = [];            // the last folded index from the server
+  const pendingDel = new Map();  // id -> {timer, wasOpen} while its Undo shows
+  let listHold = 0;              // a menu or a rename is open: re-renders wait for it
+  let listDirty = false;
+  const hold = () => { listHold++; };
+  const release = () => {
+    listHold = Math.max(0, listHold - 1);
+    if (!listHold && listDirty) { listDirty = false; renderSessions(); }
   };
-  const sessOrderIds = () => Array.from(sessListEl.querySelectorAll(".ag-sess")).map((el) => el.dataset.sid);
-  async function applySessOrder(ids) {
-    await invokeP("agent", "chat", "session_index", { op: "reorder", id: "", arg: JSON.stringify(ids) });
+  const DAY = 86400000;
+  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  function dateBucket(t) {
+    const today = startOfToday();
+    if (t >= today) return "today";
+    if (t >= today - DAY) return "yesterday";
+    if (t >= today - 6 * DAY) return "this week";
+    return "older";
+  }
+  const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function shortDate(t) {
+    const d = new Date(t), o = { month: "short", day: "numeric" };
+    if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+    return d.toLocaleDateString([], o);
+  }
+  // a row's time: 14:02 for today and yesterday, Mon this week, Dec 7 before
+  function rowTime(t) {
+    const b = dateBucket(t);
+    if (b === "today" || b === "yesterday") return hhmm(t);
+    if (b === "this week") return new Date(t).toLocaleDateString([], { weekday: "short" });
+    return shortDate(t);
+  }
+  // a search hit's time: today, yesterday, Mon, Dec 7
+  function hitTime(t) {
+    const b = dateBucket(t);
+    if (b === "today" || b === "yesterday") return b;
+    if (b === "this week") return new Date(t).toLocaleDateString([], { weekday: "short" });
+    return shortDate(t);
+  }
+  function sessRow(s, timeText) {
+    const row = document.createElement("div");
+    row.className = "ag-srow" + (s.id === sessId ? " on" : "");
+    row.dataset.sid = s.id;
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    if (s.id === sessId) row.setAttribute("aria-current", "true");
+    row.innerHTML = `<span class="t"></span><span class="tm"></span>` +
+      `<button type="button" class="ag-ib more" aria-label="More" aria-haspopup="menu">${svgUse("dots")}</button>`;
+    row.querySelector(".t").textContent = s.title;
+    row.title = s.title;
+    const tm = row.querySelector(".tm");
+    if (timeText == null) { tm.innerHTML = svgUse("pin", "pin"); tm.title = "Pinned"; }
+    else tm.textContent = timeText;
+    row.addEventListener("click", (ev) => {
+      if (ev.target.closest(".more") || row.classList.contains("editing")) return;
+      if (s.id !== sessId) openSession(s.id);
+    });
+    row.addEventListener("keydown", (ev) => {
+      if (ev.target !== row) return;
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); if (s.id !== sessId) openSession(s.id); }
+      else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const rows = Array.from(sessListEl.querySelectorAll(".ag-srow"));
+        const i = rows.indexOf(row) + (ev.key === "ArrowDown" ? 1 : -1);
+        if (rows[i]) rows[i].focus();
+      }
+    });
+    row.querySelector(".more").addEventListener("click", (ev) => { ev.stopPropagation(); openRowMenu(s, row); });
+    return row;
+  }
+  function listLabel(text) {
+    const d = document.createElement("div");
+    d.className = "ag-glbl";
+    d.textContent = text;
+    sessListEl.appendChild(d);
+  }
+  async function renderSessions() {
+    if (sessQuery) return renderSessSearch();
+    if (listHold) { listDirty = true; return; }
+    const r = await invokeP("agent", "chat", "session_index", { op: "list", id: "", arg: "" });
+    if (sessQuery) return; // a search began while the list was loading — its results own the list
+    if (!r || r.status !== "ok") return; // refused (signed out) — keep the rows we have
+    sessIndex = (r.data && r.data.list) ? r.data.list : [];
+    updateCbar();
+    drawList();
+  }
+  function drawList() {
+    if (sessQuery) return;
+    if (listHold) { listDirty = true; return; }
+    const keep = sessListEl.scrollTop;
+    sessListEl.replaceChildren();
+    const live = sessIndex.filter((s) => !pendingDel.has(s.id));
+    const newest = (a, b) => b.time - a.time;
+    const pinned = live.filter((s) => s.pinned).sort(newest);
+    if (pinned.length) {
+      listLabel("pinned");
+      for (const s of pinned) sessListEl.appendChild(sessRow(s, null));
+    }
+    let last = null;
+    for (const s of live.filter((x) => !x.pinned).sort(newest)) {
+      const b = dateBucket(s.time);
+      if (b !== last) { listLabel(b); last = b; }
+      sessListEl.appendChild(sessRow(s, rowTime(s.time)));
+    }
+    if (!live.length) {
+      const p = document.createElement("div");
+      p.className = "ag-found";
+      p.textContent = "No sessions yet. Your chats show up here.";
+      sessListEl.appendChild(p);
+    }
+    sessListEl.scrollTop = keep;
+  }
+
+  // ── the row ⋯ menu ──
+  const menuEl = document.createElement("div");
+  menuEl.className = "ag-menu";
+  menuEl.setAttribute("role", "menu");
+  menuEl.hidden = true;
+  sessAsideEl.appendChild(menuEl);
+  let menuFor = null;            // {s, row}
+  function closeMenu(refocus) {
+    if (menuEl.hidden) return;
+    menuEl.hidden = true;
+    const m = menuFor;
+    menuFor = null;
+    if (m) {
+      m.row.classList.remove("menu-open");
+      if (refocus && m.row.isConnected) m.row.querySelector(".more").focus();
+    }
+    release();
+  }
+  function menuItem(el, label, fn, cls) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ag-mi" + (cls ? " " + cls : "");
+    b.setAttribute("role", "menuitem");
+    b.textContent = label;
+    b.addEventListener("click", () => { closeMenu(false); fn(); });
+    el.appendChild(b);
+    return b;
+  }
+  function placeMenu(el, anchor, alignRight) {
+    const a = anchor.getBoundingClientRect(), b = sessAsideEl.getBoundingClientRect();
+    let top = a.bottom - b.top + 4;
+    if (top + el.offsetHeight > b.height - 8) top = Math.max(8, a.top - b.top - 4 - el.offsetHeight);
+    el.style.top = top + "px";
+    el.style.left = Math.max(8, (alignRight ? a.right : a.left) - b.left - (alignRight ? el.offsetWidth : 0)) + "px";
+  }
+  function openRowMenu(s, row) {
+    if (menuFor && menuFor.s.id === s.id) { closeMenu(true); return; }
+    closeMenu(false);
+    hold();
+    menuFor = { s, row };
+    row.classList.add("menu-open");
+    menuEl.replaceChildren();
+    menuItem(menuEl, "Rename", () => renameRow(s.id));
+    menuItem(menuEl, s.pinned ? "Unpin" : "Pin to top", () => pinSession(s, !s.pinned));
+    menuItem(menuEl, "Download as Markdown", () => downloadSession(s));
+    menuEl.appendChild(document.createElement("hr"));
+    menuItem(menuEl, "Delete", () => deleteSession(s), "dang");
+    menuEl.hidden = false;
+    placeMenu(menuEl, row.querySelector(".more"), true);
+    menuEl.querySelector(".ag-mi").focus();
+  }
+  menuEl.addEventListener("keydown", (ev) => {
+    const items = Array.from(menuEl.querySelectorAll(".ag-mi"));
+    const i = items.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const n = items[(i + (ev.key === "ArrowDown" ? 1 : items.length - 1)) % items.length];
+      if (n) n.focus();
+    } else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(true); }
+    else if (ev.key === "Tab") closeMenu(false);
+  });
+  const onListDocDown = (ev) => {
+    if (menuEl.hidden || !ev.target.closest) return;
+    if (ev.target.closest(".ag-menu") || ev.target.closest(".ag-srow .more")) return;
+    closeMenu(false);
+  };
+  document.addEventListener("pointerdown", onListDocDown);
+
+  // Rename: the title turns into a field in place. Enter saves, Escape or
+  // leaving the field cancels.
+  function renameRow(id) {
+    const row = sessListEl.querySelector(`.ag-srow[data-sid="${CSS.escape(id)}"]`);
+    const s = sessIndex.find((x) => x.id === id);
+    if (!row || !s) return;
+    hold();
+    row.classList.add("editing");
+    const t = row.querySelector(".t");
+    const inp = document.createElement("input");
+    inp.className = "ag-sess-edit";
+    inp.value = s.title;
+    inp.maxLength = 120;
+    inp.setAttribute("aria-label", "Session name");
+    t.replaceWith(inp);
+    let done = false;
+    const finish = async (commit) => {
+      if (done) return;
+      done = true;
+      const v = inp.value.replace(/\s+/g, " ").trim();
+      if (commit && v && v !== s.title) {
+        // open session: stamp the title locally BEFORE the server call — a
+        // persist() racing in from a reply in progress must already carry
+        // it, or a reload loses the rename. Roll back on failure; on success
+        // persist() rewrites the record with custom_title.
+        const mine = s.id === sessId;
+        const prev = customTitle;
+        if (mine) { customTitle = v; updateCbar(); }
+        const rr = await invokeP("agent", "chat", "session_index", { op: "rename", id: s.id, arg: v });
+        if (rr && rr.status === "ok") { if (mine) persist(); }
+        else if (mine) { customTitle = prev; updateCbar(); }
+      }
+      release();
+      await renderSessions();
+      const again = sessListEl.querySelector(`.ag-srow[data-sid="${CSS.escape(id)}"]`);
+      if (again) again.focus();
+    };
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+    });
+    inp.addEventListener("blur", () => finish(false));
+    inp.addEventListener("click", (e) => e.stopPropagation());
+    inp.focus();
+    inp.select();
+  }
+  async function pinSession(s, on) {
+    await invokeP("agent", "chat", "session_index", { op: "pin", id: s.id, arg: on ? "true" : "false" });
     await renderSessions();
   }
-  // dropping in the empty space below the rows moves the session to the END
-  sessListEl.addEventListener("dragover", (ev) => {
-    if (!dragSid) return;
-    ev.preventDefault();
-    ev.dataTransfer.dropEffect = "move";
+
+  // Delete: the row goes at once, with Undo for ~6 s; then the real delete.
+  // No "sure?": a slip costs nothing.
+  const toastEl = sessAsideEl.querySelector(".ag-toast");
+  let toastFor = null;
+  function deleteSession(s) {
+    for (const id of Array.from(pendingDel.keys())) commitDelete(id);   // one Undo at a time
+    const wasOpen = s.id === sessId;
+    pendingDel.set(s.id, { wasOpen, timer: setTimeout(() => commitDelete(s.id), 6000) });
+    toastFor = s.id;
+    toastEl.hidden = false;
+    toastEl.querySelector(".ag-undo").focus({ preventScroll: true });
+    if (wasOpen) newSession(); else drawList();
+  }
+  async function commitDelete(id) {
+    const p = pendingDel.get(id);
+    if (!p) return;
+    clearTimeout(p.timer);
+    pendingDel.delete(id);
+    if (toastFor === id) { toastFor = null; toastEl.hidden = true; }
+    await invokeP("agent", "chat", "session_index", { op: "delete", id, arg: "" });
+    await renderSessions();
+  }
+  toastEl.querySelector(".ag-undo").addEventListener("click", () => {
+    const id = toastFor, p = id && pendingDel.get(id);
+    toastFor = null;
+    toastEl.hidden = true;
+    if (!p) return;
+    clearTimeout(p.timer);
+    pendingDel.delete(id);
+    // the deleted session was open and nothing new was started: open it again
+    if (p.wasOpen && !sessId && !messages.length) openSession(id); else drawList();
   });
-  sessListEl.addEventListener("drop", async (ev) => {
-    if (!dragSid) return;
-    ev.preventDefault();
-    if (ev.target.closest && ev.target.closest(".ag-sess")) return; // row drops are handled on the row
-    const ids = sessOrderIds().filter((i) => i !== dragSid);
-    ids.push(dragSid);
-    clearDropMarks();
-    await applySessOrder(ids);
-  });
+  // leaving the page with an Undo pending: send the delete now (keepalive
+  // fetch, since the page won't wait for the websocket)
+  let indexCmdId = null;
+  (async () => {
+    try {
+      const ctlId = await new Promise((res) => lookupID("agent", "chat", res));
+      const rec = await jsonP("../app/read", "lib=agent&id=" + encodeURIComponent(ctlId));
+      const e = (((rec || {}).data || {}).cmd || []).find((c) => c.name === "session_index");
+      if (e) indexCmdId = e.id;
+    } catch (e) {}
+  })();
+  const onPageHide = () => {
+    for (const [id, p] of pendingDel) {
+      clearTimeout(p.timer);
+      if (!indexCmdId) continue;
+      try {
+        fetch("../app/exec?sessionid=" + encodeURIComponent(sessionid), {
+          method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lib: "agent", id: indexCmdId, args: { op: "delete", id, arg: "" } }) });
+      } catch (e) {}
+    }
+    pendingDel.clear();
+  };
+  window.addEventListener("pagehide", onPageHide);
+
+  // Download as Markdown: the open session's live cells, else the stored
+  // record (owner-checked session_open), as one file.
+  async function downloadSession(s) {
+    let cells = null;
+    if (s.id === sessId) cells = transcript;
+    else {
+      const r = await invokeP("agent", "chat", "session_open", { id: s.id });
+      const rec = (r && r.status === "ok" && r.data && r.data.data) ? r.data.data : null;
+      if (rec && Array.isArray(rec.transcript)) cells = rec.transcript;
+    }
+    if (!cells) { transientNote("Couldn't read that session to download it."); return; }
+    const names = { user: "User", agent: "Agent", tool: "Tool", note: "Note", stage: "Pad", snap: "Snapshot" };
+    const parts = ["# " + s.title, "_" + new Date(s.time).toLocaleString() + "_"];
+    for (const c of cells) {
+      if (!c || c.kind === "busy") continue;
+      let h = "## " + (names[c.kind] || c.kind) + (c.error ? " (error)" : "");
+      if (c.time) h += " — " + new Date(c.time).toLocaleString();
+      const body = String(c.text ?? "");
+      const prose = c.kind === "user" || c.kind === "agent" || c.kind === "note";
+      const fence = body.includes("```") ? "~~~~" : "```";
+      parts.push(h + (c.title ? "\n\n`" + String(c.title).replace(/`/g, "'") + "`" : "") +
+        "\n\n" + (prose ? body : fence + "\n" + body + "\n" + fence));
+    }
+    const blob = new Blob([parts.join("\n\n") + "\n"], { type: "text/markdown" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (s.title.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "session") + ".md";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
   // ── session search ── the header's box (/ focuses it); while it holds a
-  // query the list shows agent.chat.session_search's matches (title +
-  // excerpt) instead of the full index. Esc or an empty box restores the list.
+  // query the list shows agent.chat.session_search's matches, each with the
+  // matching words in a snippet line. Esc or an empty box restores the list.
   const sessQEl = host.querySelector(".ag-sess-q");
   const searchBox = head.querySelector(".ag-search");
   let sessQuery = "";
   let sessQTimer = null;
   let sessQSeq = 0;
+  const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function markHit(text, q) {
+    const low = text.toLowerCase(), ql = q.toLowerCase();
+    let out = "", i = 0;
+    while (ql) {
+      const j = low.indexOf(ql, i);
+      if (j < 0) break;
+      out += escHtml(text.slice(i, j)) + "<b>" + escHtml(text.slice(j, j + q.length)) + "</b>";
+      i = j + q.length;
+    }
+    return out + escHtml(text.slice(i));
+  }
   async function renderSessSearch() {
     const q = sessQuery, seq = ++sessQSeq;
     const r = await invokeP("agent", "chat", "session_search", { query: q });
     if (seq !== sessQSeq || q !== sessQuery) return; // a newer query (or a cleared box) superseded this one
+    closeMenu(false);
     sessListEl.replaceChildren();
-    const note = (t) => {
-      const p = document.createElement("p");
-      p.className = "lbl ag-sess-note";
+    const found = (t) => {
+      const p = document.createElement("div");
+      p.className = "ag-found";
       p.textContent = t;
       sessListEl.appendChild(p);
     };
     const d = (r && r.status === "ok" && r.data) ? r.data : null;
-    if (!d || d.status === "err") { note((d && d.msg) || (r && r.msg) || "search failed"); return; }
-    const hits = Array.isArray(d.matches) ? d.matches : [];
-    if (!hits.length) { note("no sessions match"); return; }
-    for (const s of hits) {
-      const row = document.createElement("div");
-      row.className = "ag-sess" + (s.id === sessId ? " on" : "");
-      row.dataset.sid = s.id;
-      const open = document.createElement("button");
-      open.className = "ag-sess-open ag-sess-hit";
-      const t = document.createElement("span");
-      t.className = "ag-sess-hit-title";
-      t.textContent = s.title;
-      open.appendChild(t);
-      if (s.snippet) {
+    if (!d || d.status === "err") { found((d && d.msg) || (r && r.msg) || "Search failed."); return; }
+    const hits = (Array.isArray(d.matches) ? d.matches : []).filter((h) => !pendingDel.has(h.id));
+    if (!hits.length) { found(`No sessions match “${q}”`); return; }
+    found(`${hits.length} session${hits.length === 1 ? "" : "s"} match “${q}”`);
+    for (const h of hits) {
+      const ix = sessIndex.find((x) => x.id === h.id) || {};
+      const s = { ...ix, id: h.id, title: h.title, time: h.time };
+      const row = sessRow(s, hitTime(h.time));
+      row.classList.add("two");
+      const l1 = document.createElement("span");
+      l1.className = "l1";
+      l1.append(...row.childNodes);
+      row.appendChild(l1);
+      if (h.snippet) {
         const sn = document.createElement("span");
-        sn.className = "ag-sess-hit-snip";
-        sn.textContent = s.snippet;
-        open.appendChild(sn);
+        sn.className = "snip";
+        sn.innerHTML = markHit(String(h.snippet).replace(/\s+/g, " "), q);
+        row.appendChild(sn);
       }
-      open.title = new Date(s.time).toLocaleString() + " — " + s.hits + (s.hits === 1 ? " match" : " matches");
-      open.addEventListener("click", () => { if (s.id !== sessId) openSession(s.id); });
-      row.appendChild(open);
+      row.title = new Date(h.time).toLocaleString() + " · " + h.hits + (h.hits === 1 ? " match" : " matches");
       sessListEl.appendChild(row);
     }
   }
@@ -654,146 +967,6 @@ async function init(host) {
     openSearch();
   };
   document.addEventListener("keydown", onKey);
-  async function renderSessions() {
-    if (sessQuery) return renderSessSearch();
-    const r = await invokeP("agent", "chat", "session_index", { op: "list", id: "", arg: "" });
-    if (sessQuery) return; // a search began while the list was loading — its results own the list
-    if (!r || r.status !== "ok") return; // refused (signed out) — keep the rows we have
-    const ix = (r.data && r.data.list) ? r.data.list : [];
-    sessListEl.replaceChildren();
-    for (const s of ix) {
-      const row = document.createElement("div");
-      row.className = "ag-sess" + (s.id === sessId ? " on" : "");
-      row.dataset.sid = s.id;
-      row.draggable = true;
-      row.addEventListener("dragstart", (ev) => {
-        if (row.querySelector(".ag-sess-edit")) { ev.preventDefault(); return; } // renaming — don't drag
-        dragSid = s.id;
-        row.classList.add("dragging");
-        ev.dataTransfer.setData("text/plain", s.id);
-        ev.dataTransfer.effectAllowed = "move";
-      });
-      row.addEventListener("dragover", (ev) => {
-        if (!dragSid) return;
-        ev.preventDefault();
-        ev.dataTransfer.dropEffect = "move";
-        clearDropMarks();
-        if (s.id !== dragSid) row.classList.add("ag-drop-above"); // insert-above indicator
-      });
-      row.addEventListener("dragleave", () => row.classList.remove("ag-drop-above"));
-      row.addEventListener("drop", async (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        clearDropMarks();
-        if (!dragSid || dragSid === s.id) return; // drop on itself = no-op
-        const ids = sessOrderIds().filter((i) => i !== dragSid);
-        ids.splice(ids.indexOf(s.id), 0, dragSid); // insert ABOVE the target row
-        await applySessOrder(ids);
-      });
-      row.addEventListener("dragend", () => {
-        dragSid = null;
-        row.classList.remove("dragging");
-        clearDropMarks();
-      });
-      const open = document.createElement("button");
-      open.className = "ag-sess-open";
-      open.textContent = s.title;
-      open.title = new Date(s.time).toLocaleString();
-      open.addEventListener("click", () => { if (s.id !== sessId) openSession(s.id); });
-      const del = document.createElement("button");
-      del.className = "ag-sess-del";
-      del.textContent = "✕";
-      del.title = "forget this session (removes it from the list)";
-      del.addEventListener("click", async () => {
-        if (del.textContent !== "sure?") {
-          del.textContent = "sure?";
-          setTimeout(() => { del.textContent = "✕"; }, 2500);
-          return;
-        }
-        await invokeP("agent", "chat", "session_index", { op: "delete", id: s.id, arg: "" });
-        if (s.id === sessId) newSession(); else await renderSessions();
-      });
-      const ren = document.createElement("button");
-      ren.className = "ag-sess-ren";
-      ren.textContent = "✎";
-      ren.title = "rename this session";
-      ren.addEventListener("click", () => {
-        const inp = document.createElement("input");
-        inp.className = "ag-sess-edit";
-        inp.value = s.title;
-        inp.maxLength = 120;
-        let done = false;
-        const finish = async (commit) => {
-          if (done) return;
-          done = true;
-          if (commit) {
-            const t = inp.value.replace(/\s+/g, " ").trim();
-            if (t && t !== s.title) {
-              // open session: stamp the title locally BEFORE the server call —
-              // a persist() racing in from a reply in progress must already
-              // carry it, or a reload loses the rename. Roll back on failure;
-              // on success persist() rewrites the record with custom_title.
-              const mine = s.id === sessId;
-              const prev = customTitle;
-              if (mine) customTitle = t;
-              const rr = await invokeP("agent", "chat", "session_index", { op: "rename", id: s.id, arg: t });
-              if (rr && rr.status === "ok") { if (mine) persist(); }
-              else if (mine) customTitle = prev;
-            }
-          }
-          await renderSessions();
-        };
-        inp.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") finish(true);
-          else if (e.key === "Escape") finish(false);
-        });
-        inp.addEventListener("blur", () => finish(false));
-        row.replaceChildren(inp);
-        inp.focus();
-        inp.select();
-      });
-      // transcript download: the open session's live cells, else the stored
-      // record (owner-checked session_open), as one markdown file. Shares the
-      // pencil's look (ag-sess-ren) so it appears and hides with it.
-      const dl = document.createElement("button");
-      dl.className = "ag-sess-ren ag-sess-dl";
-      dl.textContent = "⤓";
-      dl.title = "download this session's transcript (markdown)";
-      dl.addEventListener("click", async () => {
-        let cells = null;
-        if (s.id === sessId) cells = transcript;
-        else {
-          const r = await invokeP("agent", "chat", "session_open", { id: s.id });
-          const rec = (r && r.status === "ok" && r.data && r.data.data) ? r.data.data : null;
-          if (rec && Array.isArray(rec.transcript)) cells = rec.transcript;
-        }
-        if (!cells) { dl.textContent = "!"; setTimeout(() => { dl.textContent = "⤓"; }, 2000); return; }
-        const names = { user: "User", agent: "Agent", tool: "Tool", note: "Note", stage: "Pad", snap: "Snapshot" };
-        const parts = ["# " + s.title, "_" + new Date(s.time).toLocaleString() + "_"];
-        for (const c of cells) {
-          if (!c || c.kind === "busy") continue;
-          let head = "## " + (names[c.kind] || c.kind) + (c.error ? " (error)" : "");
-          if (c.time) head += " — " + new Date(c.time).toLocaleString();
-          const body = String(c.text ?? "");
-          const prose = c.kind === "user" || c.kind === "agent" || c.kind === "note";
-          const fence = body.includes("```") ? "~~~~" : "```";
-          parts.push(head + (c.title ? "\n\n`" + String(c.title).replace(/`/g, "'") + "`" : "") +
-            "\n\n" + (prose ? body : fence + "\n" + body + "\n" + fence));
-        }
-        const blob = new Blob([parts.join("\n\n") + "\n"], { type: "text/markdown" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = (s.title.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "session") + ".md";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      });
-      row.append(open, ren, dl, del);
-      sessListEl.appendChild(row);
-    }
-  }
-
   // one clipboard write for every copy affordance: navigator.clipboard only
   // exists on https/localhost, so on any throw fall back to the hidden
   // textarea — covers plain http from another machine on the LAN.
@@ -1178,7 +1351,6 @@ async function init(host) {
 
   // new session — the current one stays in the sidebar; nothing is lost.
   host.querySelector(".ag-newsession").addEventListener("click", newSession);
-  host.querySelector(".ag-sess-new").addEventListener("click", newSession);
 
   // ── sessions ↔ chat divider: drag to resize, dblclick resets, width persists ──
   const sessAside = host.querySelector(".ag-sessions");
@@ -2967,6 +3139,8 @@ async function init(host) {
 
   return { dispose() {
     headRO.disconnect();
+    document.removeEventListener("pointerdown", onListDocDown);
+    window.removeEventListener("pagehide", onPageHide);
     window.removeEventListener("resize", onWinResize);
     document.removeEventListener("pointerdown", onDocDown);
     document.removeEventListener("keydown", onKey);
