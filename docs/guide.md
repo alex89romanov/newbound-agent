@@ -18,15 +18,15 @@ You choose the model that answers. It can run on your own computer (Ollama or a 
   - **A local model, no cloud.** Install [Ollama](https://ollama.com) on this computer and download a model that supports tool calls. Or run your own vLLM server.
   - **A cloud model.** An account and API key at Anthropic, OpenAI or Google Gemini. These cost money per use.
   - **Claude Code.** The Claude Code command-line tool, installed and signed in on this computer.
-- A new install has no model set. The first message fails until you choose one in **mind**.
+- A new install has no model set. The first message fails until you choose one in **Mind**.
 
 ## How to use it
 
-Open **Agent** from the Applications page, or go to `/agent/index.html`. The tabs along the top are **chat**, **memory**, **prompts**, **mind** and **plan**.
+Open **Agent** from the Applications page, or go to `/agent/index.html`. The tabs along the top are **Chat**, **Memory**, **Prompts**, **Mind** and **Plan**.
 
 ### Choose a model
 
-1. Open **mind**, then **Conversation**.
+1. Open **Mind**, then **Conversation**.
 2. Choose a **Chat provider**.
 3. Fill in the fields that appear for it. A required field left empty shows "Fill in … before using this provider."
 4. Press **Review changes**. The list shows each change and when it takes effect.
@@ -37,7 +37,7 @@ The same provider also answers the agent's background work: the archivist, autom
 ### Use a local model only
 
 1. Install Ollama on this computer and download a model that supports tool calls, for example `ollama pull qwen3:32b`. The agent sends its tools with every message.
-2. In **mind** → **Conversation**, choose **Ollama**.
+2. In **Mind** → **Conversation**, choose **Ollama**.
 3. Type the model name in **Model**. Leave **Server address** empty to use `http://127.0.0.1:11434/api/chat`.
 4. Press **Review changes**, then **Apply**.
 
@@ -57,11 +57,11 @@ The key is stored as plain text in that file. Keep the Newbound folder private t
 
 ### Chat with the agent
 
-1. Open **chat**.
-2. Type in the box and press Enter or **ask ▸**. Shift+Enter adds a new line.
+1. Open **Chat**.
+2. Type in the box and press Enter or **Send**. Shift+Enter adds a new line. **Send** is faded while there's nothing to send.
 3. While it works, the thread shows "thinking…", then "agent is using tools…". Each command it runs appears as a cell with its arguments and result.
 
-Each message and code block has a **copy** button.
+The time of each message shows under it. Point at a message to show **Copy**. Each code block has its own **copy** button.
 
 ### Allow or refuse a command
 
@@ -74,19 +74,30 @@ If you refuse, the agent is told you declined and continues without it. After yo
 
 ### Attach files
 
-Press 📎, drag files onto the chat, or paste an image into the message box. Each file can be up to 20 MB. A ✕ on a file removes it before you send.
+Press 📎 in the message box, drag files onto the chat, or paste an image into the box. Each file can be up to 20 MB. Each file shows in the box with its name and size, and its ✕ removes it before you send.
 
 Attached files are saved on this device. Text files up to 32 KB are also copied into your message. Images are sent to the model if the provider reads images.
 
 ### Manage your sessions
 
-Each conversation is a session, saved on this device for your user. The list on the left shows them.
+Each conversation is a session, saved on this device for your user. The list on the left shows them: pinned sessions first, then your groups, then the rest by date (today, yesterday, this week, older).
 
-- **+ new session**, **new session** at the top, or **new** next to **ask ▸** start a fresh one. The old one stays in the list.
-- Click a session to open it. Drag it to change the order.
-- ✎ renames it, and ⤓ downloads it as a Markdown file.
-- **search** finds sessions by title and message text.
-- ✕, then **sure?**, removes a session from the list.
+- **New session** at the top right starts a fresh one. The old one stays in the list.
+- Click a session to open it. The bar above the chat shows its title, when it started and how many turns it has.
+- Point at a session and press ⋯ to **Rename** it, **Pin to top** (or **Unpin**), **Move to group**, **Download as Markdown** or **Delete** it.
+- **Delete** removes the session from the list at once. **Undo** brings it back for about 6 seconds.
+- **Search sessions** at the top, or the `/` key, finds sessions by title and message text. Each result shows the words that matched.
+
+After the first reply, the agent names the session in a few words. A name you give it with **Rename** always wins. If no model answers, the name is the start of your first message.
+
+### Group your sessions
+
+- Point at a session, press ⋯, then **Move to group**. Pick a group, or **New group…** and type a name. You can also drag a session onto a group.
+- Click a group to fold or unfold it.
+- **+** on a group starts a new session in that group.
+- ⋯ on a group renames it. **Ungroup** puts its sessions back in the date list and never deletes a session.
+
+A session is in one group at most. A pinned session shows under **Pinned**, not in its group. The order of your groups and which ones are folded are saved in this browser.
 
 ### Let the agent show you a page
 
@@ -95,11 +106,11 @@ The agent can open Newbound controls (pages and parts of pages) in a side panel,
 1. The first time it wants the scratchpad in a session, it asks you to type `pad`.
 2. Type `pad` and press Enter. For the rest of that session it can mount controls, run JavaScript in this page and take screenshots of what it mounted, without asking again.
 
-**pad** at the top shows or hides the panel. A reload or a session switch clears it, and the thread offers **↻ re-mount** for each control.
+**Pad**, on the right of the bar above the chat, shows or hides the panel. A reload or a session switch clears it, and the thread offers **↻ re-mount** for each control.
 
 ### Review what the agent remembers
 
-The **memory** tab shows the agent's long-term memory. Each library control that has a memory is a domain, grouped by library, with its number of entries.
+The **Memory** tab shows the agent's long-term memory. Each library control that has a memory is a domain, grouped by library, with its number of entries.
 
 1. Click a domain to see its entries. An entry whose source has changed since it was learned shows "stale? referent changed".
 2. Press **✓ reviewed** on an entry the archivist added, **edit** to change it, or ✕ and then **really forget?** to delete it.
@@ -108,11 +119,11 @@ The **memory** tab shows the agent's long-term memory. Each library control that
 
 Every change here is saved as a journaled edit, so its history is kept.
 
-The archivist fills this memory for you. After each chat message, the question and reply wait in a queue. Every 30 minutes, the archivist asks the model what is worth keeping and files it, tagged `unreviewed`. The top bar shows "archivist: N turns queued", and **sweep now** runs it at once.
+The archivist fills this memory for you. After each chat message, the question and reply wait in a queue. Every 30 minutes, the archivist asks the model what is worth keeping and files it, tagged `unreviewed`. ⚙ at the top right shows how many turns are queued, and **Sweep now** runs the archivist at once.
 
 ### Edit the prompts
 
-The **prompts** tab holds the three texts the model receives as instructions:
+The **Prompts** tab holds the three texts the model receives as instructions:
 
 - the core: what the agent knows about Newbound
 - the addendum: your own extra instructions for every chat
@@ -122,7 +133,7 @@ Edit one and press its save button. The change applies to the next message.
 
 ### Turn background work on or off
 
-Open **mind** → **Background activity**. These switches apply at once:
+Open **Mind** → **Background activity**. These switches apply at once:
 
 - **Observe background events**: sensors watch for changes to the store, your git repositories and the system.
 - **Think in the background**: the agent weighs those events and maintains its memory by itself.
@@ -134,11 +145,11 @@ Under **automatic commits**, a switch per git repository lets the agent commit a
 
 ### Work through a plan
 
-The **plan** tab is a board of work items in columns: proposed, accepted, in-progress, blocked, completed, done and abandoned.
+The **Plan** tab is a board of work items in columns: proposed, accepted, in-progress, blocked, completed, done and abandoned.
 
 1. Type an item and optional detail at the bottom and press **+ proposed**.
 2. Drag the card to accepted when you want the agent to work on it.
-3. Turn on the autonomy switch at the top (or the switch in **mind**). The plan worker takes accepted and in-progress items one at a time.
+3. Turn on the autonomy switch at the top (or the switch in **Mind**). The plan worker takes accepted and in-progress items one at a time.
 4. Click a card to see its detail and notes, and to add a note with **+ note**. An in-progress item reads new notes on its next step.
 5. When the agent finishes an item, it moves it to completed. You check the result and drag it to done.
 
@@ -158,9 +169,9 @@ The Agent brings three plugins for the Development app. To turn one on, open Dev
 
 | Where | Runs without asking | Asks first |
 |---|---|---|
-| **chat** and the Development ask row | Commands whose names start with `list`, `read`, `get`, `search`, `describe`, `check`, `info` and similar | Every other command: you type its name |
-| **chat** scratchpad | After you type `pad`: mounting controls and running JavaScript in your page | The first scratchpad use in each session |
-| **plan** worker (autonomy on) | Any command, including code changes | Nothing. You choose what it works on by moving cards to accepted |
+| **Chat** and the Development ask row | Commands whose names start with `list`, `read`, `get`, `search`, `describe`, `check`, `info` and similar | Every other command: you type its name |
+| **Chat** scratchpad | After you type `pad`: mounting controls and running JavaScript in your page | The first scratchpad use in each session |
+| **Plan** worker (autonomy on) | Any command, including code changes | Nothing. You choose what it works on by moving cards to accepted |
 | **Think in the background** | Memory upkeep, which can change memory entries | Nothing |
 | Archivist | Filing new memory entries, tagged `unreviewed` | Nothing |
 | **automatic commits** (per repository) | Committing and pushing that repository | Nothing, once you turn the repository on |
@@ -178,15 +189,16 @@ Setup and providers
 - `AGENT-01` Newbound runs and every other app works without the Agent installed.
 - `AGENT-02` **Chat provider** offers **Claude Code (CLI)**, **Anthropic API**, **OpenAI (or compatible)**, **Gemini**, **vLLM server**, **Ollama**, **Trained local model**, **Another Newbound peer** and **Custom command**.
 - `AGENT-03` With **Ollama** or **vLLM server** on your own machine, chat and tools work with no cloud service.
-- `AGENT-04` API keys are read only from `runtime/agent/botd.properties`. **mind** shows them masked and refuses to change them.
-- `AGENT-05` **mind** keeps changes in a draft. **Review changes** lists each one with when it takes effect, **Apply** saves them, and **Discard** drops them.
+- `AGENT-04` API keys are read only from `runtime/agent/botd.properties`. **Mind** shows them masked and refuses to change them.
+- `AGENT-05` **Mind** keeps changes in a draft. **Review changes** lists each one with when it takes effect, **Apply** saves them, and **Discard** drops them.
+- `AGENT-51` **Show details** at the top shows, in **Mind**, the name each setting has in `botd.properties`.
 - `AGENT-06` A provider with an empty required field shows "Fill in … before using this provider." and can't be applied.
 - `AGENT-07` **Another Newbound peer** sends the conversation to that peer, which answers with its own provider.
 - `AGENT-08` **Trained local model** answers in plain text, without tools.
 
 Chat
 
-- `AGENT-09` Enter or **ask ▸** sends; Shift+Enter adds a line.
+- `AGENT-09` Enter or **Send** sends; Shift+Enter adds a line. **Send** is faded while the box is empty.
 - `AGENT-10` Each command the agent runs appears as a cell with its arguments and result.
 - `AGENT-11` Commands whose names start with a read word such as `read`, `list`, `get` or `search` run without asking.
 - `AGENT-12` Every other command waits until you type its name and press Enter. **cancel** or Esc refuses it.
@@ -201,24 +213,29 @@ Chat
 Sessions
 
 - `AGENT-20` Sessions are saved per user, and the most recent one opens when you load the page.
-- `AGENT-21` **+ new session**, **new session** and **new** start a fresh session and keep the old one.
-- `AGENT-22` ✎ renames a session, ⤓ downloads it as Markdown, and dragging changes the order.
-- `AGENT-23` **search** finds sessions by title and message text.
-- `AGENT-24` ✕ and **sure?** remove a session from the list.
+- `AGENT-21` **New session** starts a fresh session and keeps the old one.
+- `AGENT-22` ⋯ → **Rename** renames a session, and **Download as Markdown** downloads it.
+- `AGENT-23` **Search sessions** (or `/`) finds sessions by title and message text and shows the matching words.
+- `AGENT-24` ⋯ → **Delete** removes a session from the list at once, with **Undo** for about 6 seconds.
+- `AGENT-46` **Pin to top** keeps a session under **Pinned** until **Unpin**.
+- `AGENT-47` **Move to group**, **New group…** or dragging a session onto a group puts it in that group. A session is in one group at most.
+- `AGENT-48` Clicking a group folds or unfolds it, and this browser remembers it. **+** on a group starts a new session in that group.
+- `AGENT-49` A group's ⋯ renames it, or **Ungroup** returns its sessions to the date list without deleting any.
+- `AGENT-50` After the first reply the agent names the session in a few words. A rename always wins; with no model, the name is the start of the first message.
 
 Scratchpad
 
 - `AGENT-25` The first scratchpad use in a session waits until you type `pad`. After that, the agent mounts controls, runs scripts on them and takes screenshots without asking.
-- `AGENT-26` **pad** shows or hides the scratchpad. After a reload, the thread offers **↻ re-mount**.
+- `AGENT-26` **Pad** shows or hides the scratchpad. After a reload, the thread offers **↻ re-mount**.
 
 Memory and prompts
 
-- `AGENT-27` **memory** lists every control that has a memory, grouped by library, with its entry count.
+- `AGENT-27` **Memory** lists every control that has a memory, grouped by library, with its entry count.
 - `AGENT-28` An entry whose source changed since it was learned shows "stale? referent changed".
 - `AGENT-29` **✓ reviewed**, **edit** and ✕ with **really forget?** change an entry, each as a journaled edit.
 - `AGENT-30` **remember** adds an entry to the open domain, and **+ kb domain** creates a domain.
-- `AGENT-31` The archivist reviews queued chat turns every 30 minutes and files what it keeps, tagged `unreviewed`. **sweep now** runs it at once.
-- `AGENT-32` **prompts** edits the core, the addendum and the archivist's prompt. A save applies to the next message.
+- `AGENT-31` The archivist reviews queued chat turns every 30 minutes and files what it keeps, tagged `unreviewed`. **Sweep now** (under ⚙) runs it at once.
+- `AGENT-32` **Prompts** edits the core, the addendum and the archivist's prompt. A save applies to the next message.
 
 Background work
 
@@ -263,7 +280,7 @@ What leaves the device depends on the provider you choose:
 | **Claude Code (CLI)** | Anthropic, through the Claude Code tool |
 | **Custom command** | Wherever that command sends it |
 
-In chat, each model call carries the whole conversation so far: the instructions from **prompts**, up to 12 memory entries that match your question, the list of memory domains, your messages, attached text and images, and every tool result in the conversation (each cut at 4,000 characters). Background work sends its own material to the same provider: the archivist sends queued chat turns and existing memory, automatic commits send the diff of the changed files, background thinking sends events it is unsure about, and the plan worker sends the item and its tool results. Automatic commits also push to the repository's remote.
+In chat, each model call carries the whole conversation so far: the instructions from **Prompts**, up to 12 memory entries that match your question, the list of memory domains, your messages, attached text and images, and every tool result in the conversation (each cut at 4,000 characters). Background work sends its own material to the same provider: the archivist sends queued chat turns and existing memory, automatic commits send the diff of the changed files, background thinking sends events it is unsure about, and the plan worker sends the item and its tool results. Automatic commits also push to the repository's remote.
 
 **What costs money.** Cloud providers charge per use, for chat and for background work alike. **Claude Code (CLI)** uses your Claude subscription, not API credits, unless you allow an API key with `CLAUDE_CODE_ALLOW_API_KEY=on`. Local models cost nothing per use. The app doesn't show what a message costs.
 
@@ -284,11 +301,11 @@ In chat, each model call carries the whole conversation so far: the instructions
 
 | What you see | What to do |
 |---|---|
-| "LLM arm VLLM needs VLLM_URL …" | No model is chosen yet. Choose one in **mind** → **Conversation**. |
+| "LLM arm VLLM needs VLLM_URL …" | No model is chosen yet. Choose one in **Mind** → **Conversation**. |
 | "LLM arm ANTHROPIC needs ANTHROPIC_KEY …" (or another provider) | Add the key to `runtime/agent/botd.properties` and restart Newbound. |
 | "the agent app is not configured …" | `agent` is missing from `apps=` in `config.properties`. Run `tools/setup.sh` again, or add it and restart. |
 | "claude_code: could not run `claude` …" | Install Claude Code, or set **CLI path** under **Claude Code options**. |
-| "LOCAL arm: model service unreachable …" | Press **Start / repair service** in **mind** → **Local learning**, or choose another provider. |
+| "LOCAL arm: model service unreachable …" | Press **Start / repair service** in **Mind** → **Local learning**, or choose another provider. |
 | "(stopped: the agent used its whole tool budget without a final answer)" | Ask it to continue, or raise `TOOL_BUDGET` in `botd.properties` and restart. |
 | "Not saved: you've been signed out." | Press **Sign in again** and sign in, then return to the chat. Until then, the chat is kept in your browser. |
 | The agent asks to run something you didn't expect | Press **cancel**. It continues without it. |

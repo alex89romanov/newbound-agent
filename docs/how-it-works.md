@@ -11,7 +11,7 @@ The working process and design history live in this repo's other notes: [interim
 | Control | What it is |
 |---|---|
 | `agent.agent` | Page boot (`/agent/index.html`). Mounts `agent:chat` |
-| `agent.chat` | The app: **chat**, **memory**, **prompts**, **mind** and **plan** tabs, sessions sidebar, confirm bar, attachments. Commands `upload`, `session_index`, `session_open`, `session_touch`, `session_search` |
+| `agent.chat` | The app: **Chat**, **Memory**, **Prompts**, **Mind** and **Plan** tabs, the sessions list (pins, groups), confirm bar, attachments. Commands `upload`, `session_index`, `session_open`, `session_touch`, `session_search` |
 | `agent.agentloop` | Headless JS library: `chatTurn`, `gateFor`, the meta-tools (`find_tools`, `describe_tool`, `call_command`), `DEFAULT_TOOLS`. Commands `get_auto_approve`, `get_tool_budget` |
 | `agent.memory` | Headless JS library: the `memory:index` fence and `packFor`, the per-ask memory pack (12 entries at most) |
 | `agent.stage` | The scratchpad: `mount`, `evaluate`, `outline`, `capture` |
@@ -19,7 +19,7 @@ The working process and design history live in this repo's other notes: [interim
 | `agent.llm` | `chat_llm` (the provider gate), the arms `llm_openai`, `llm_anthropic`, `llm_gemini`, `llm_ollama`, `llm_local`, `llm_remote`, `claude_code`; `ask_llm`; `tool_loop` (the server-side loop); `last_request` |
 | `agent.plugin` | `list_tools` (the MCP catalog), `describe_command`, `control_query` |
 | `agent.archivist` | Memory formation: `log_turn`, `consolidate` (30-minute timer), `remember`, `recall`, `adjudicate`, `promote`, `reverify`, `connect`, `wonder`, `decay`, `bootstrap`, `seed_export`. Extraction prompt in its `prompt` facet |
-| `agent.plan` | The **plan** board and the plan worker: `board`, `add_item`, `move_item`, `add_note`, `step_item`, `worker_start` (run-once `worker_boot` timer at 10 s), `worker_status`, `set_autonomy`, `run_control`, activity and checkpoint commands, `test_*` contracts |
+| `agent.plan` | The **Plan** board and the plan worker: `board`, `add_item`, `move_item`, `add_note`, `step_item`, `worker_start` (run-once `worker_boot` timer at 10 s), `worker_status`, `set_autonomy`, `run_control`, activity and checkpoint commands, `test_*` contracts |
 | `agent.executive` | The background loop: `start`, `stop`, `status`, `perceive`, `set_drive`, `salience_log`, `consolidate_room` |
 | `agent.sensor` | The journal tailer: `start`, `stop`, `status`, `git_sense`, `system_sense` |
 | `agent.committer` | Model-written commits: `sweep` (5-minute timer), `sweep_repo`, `compose_message`, `set_enabled`, `status` |
@@ -34,7 +34,7 @@ Command reference for the platform side: [dev.md](https://github.com/mraiser/new
 
 ## A chat turn
 
-1. **ask ▸** checks the user is signed in. If not, or if the last save failed, it shows the save banner and stops.
+1. **Send** checks the user is signed in. If not, or if the last save failed, it shows the save banner and stops.
 2. Attachments upload through `agent.chat.upload` to `runtime/agent/uploads/<timestamp>-<name>`. The message gets an `[ATTACHED FILES …]` block with the paths. Text files up to 32 KB are inlined. Image paths go in the message's `images` array.
 3. The system message is rebuilt: the core prompt (`agent.prompts` `prompt` facet) + the chat shell + the tools prompt + the owner addendum (`runtime` record `agentchataddendum`).
 4. A `[CONTEXT]` user message carries the viewctx snapshot, which in the app is the `memory:index` fence.
@@ -43,6 +43,11 @@ Command reference for the platform side: [dev.md](https://github.com/mraiser/new
 7. Each tool call runs through `execTool`: the gate, then `invokeCommand` as the signed-in user. The result shows in full in the cell (cut at 20,000 characters) and goes back to the model cut at 4,000.
 8. A text reply ends the turn. When the budget runs out, one more toolless call asks for a summary.
 9. The reply is saved, captured to the message store (`agent.msg.capture`, venue `chat`), and queued for the archivist (`log_turn`, ask and reply cut at 4,000 characters each).
+10. After the session's first reply, and unless it was renamed, one more call names it: `agent.llm.ask_llm`, no tools, the first message and reply cut to 700 and 500 characters, "2 to 6 words" asked back. The page never waits for it. The name goes into the record's `title` on the page's own save chain, and `session_index` op `retitle` updates the list's row. With no model or an error, the title stays the first message without a kickoff opener such as "You are continuing the …".
+
+## The session list
+
+`agent.chat.session_index` folds the user's append-only index, `runtime/agent/chat/<user>.jsonl`, into `{id, title, time, group?, pinned?}` rows. Ops: `list`, `delete` (a tombstone row), `rename` (also stamps `custom_title` on the record), `pin`, `group` (one group per session, 80 characters max), `regroup` (`{"from","to"}`: rename a group, or an empty `to` to ungroup), `retitle`, and `reorder` (kept, but the app no longer uses it: pinning replaced drag-to-reorder). Rename, pin, group, regroup and retitle copy the row's title, time, group and pin forward, so the newest row per id is always complete and the order never changes. A group exists while a session names it. The order of groups and which ones are folded live in the browser's `localStorage`, per user. A delete waits about 6 seconds for **Undo** and is sent when the page closes.
 
 ## The permission gate
 
@@ -67,7 +72,7 @@ Two paths have no gate:
 
 ## Providers
 
-`chat_llm` reads `system.apps.agent.runtime`, the in-memory copy of `botd.properties`. `set_setting` updates that copy and rewrites the file, so a change from **mind** applies on the next call. A hand edit to the file needs a restart.
+`chat_llm` reads `system.apps.agent.runtime`, the in-memory copy of `botd.properties`. `set_setting` updates that copy and rewrites the file, so a change from **Mind** applies on the next call. A hand edit to the file needs a restart.
 
 | `LLM=` | Endpoint | Key | Tools | Images |
 |---|---|---|---|---|
@@ -82,7 +87,7 @@ Two paths have no gate:
 
 Any `<ARM>_KEY` may also be spelled `<ARM>_API_KEY`. `<ARM>_HEADERS` adds `Name: value` pairs after the arm's own auth header. The HTTP arms time out after 600 s and make up to 4 attempts on retryable failures.
 
-Choosing **Claude Code (CLI)** in **mind** sets `LLM=CLAUDECODE` and `LLM_CTL=agent:llm:claude_code`. The arm flattens the conversation to one prompt on stdin, replaces Claude Code's system prompt (`CLAUDE_CODE_SYSTEM_MODE=replace`), removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the child's environment unless `CLAUDE_CODE_ALLOW_API_KEY=on`, and kills the process group after `CLAUDE_CODE_TIMEOUT` (600 s) or `CLAUDE_CODE_IDLE_TIMEOUT` (1200 s) of silence. Details in [claudecode-arm.md](claudecode-arm.md).
+Choosing **Claude Code (CLI)** in **Mind** sets `LLM=CLAUDECODE` and `LLM_CTL=agent:llm:claude_code`. The arm flattens the conversation to one prompt on stdin, replaces Claude Code's system prompt (`CLAUDE_CODE_SYSTEM_MODE=replace`), removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the child's environment unless `CLAUDE_CODE_ALLOW_API_KEY=on`, and kills the process group after `CLAUDE_CODE_TIMEOUT` (600 s) or `CLAUDE_CODE_IDLE_TIMEOUT` (1200 s) of silence. Details in [claudecode-arm.md](claudecode-arm.md).
 
 `REMOTE` resolves this instance's `chat_llm` id as the remote id unless `LLM_REMOTE_ID` is set. A request too large for one peer frame (about 16 KB encrypted) is refused unless `LLM_REMOTE_SPLIT=on`. The reply always fits in one frame.
 
@@ -91,7 +96,7 @@ Choosing **Claude Code (CLI)** in **mind** sets `LLM=CLAUDECODE` and `LLM_CTL=ag
 - A domain is any control with a `memory` facet: a JSON array of `{claim, detail?, tags, source?, confidence, time}`. `kb` controls are the instance's own domains. Other libraries' memory facets are their shipped manuals.
 - `agent.archivist.remember` validates and appends one entry, stamps a facet source's hash, and journals the write. An entry aimed at a domain inside a registered git repo goes to `runtime/agent/memory-overlay/<lib>.<ctl>.jsonl` instead; `promote` is the only way into the shipped facet.
 - `log_turn` appends to the `runtime` record `archivist_queue`, 200 turns at most, oldest dropped. `consolidate` (timer: every 30 minutes, first run 10 minutes after start) sends the queue and the existing claims to the model with the archivist prompt, takes at most 5 entries from the first JSON array in the reply, and files them through `adjudicate` → `remember` with the tag `unreviewed`. A failed model call leaves the queue for the next sweep.
-- The **memory** tab writes through `dev.code.patch_control_facet` with the facet hash as base, with a label that starts `memory: reviewed`, `memory: edit` or `memory: forget`. **remember** calls `agent.archivist.remember`. **+ kb domain** calls `dev.code.create_control` in `kb`.
+- The **Memory** tab writes through `dev.code.patch_control_facet` with the facet hash as base, with a label that starts `memory: reviewed`, `memory: edit` or `memory: forget`. **remember** calls `agent.archivist.remember`. **+ kb domain** calls `dev.code.create_control` in `kb`.
 - A fresh clone has no `data/kb` (it's gitignored). `tools/setup.sh` seeds it from [kb-seed.json](kb-seed.json) with `agent-archivist-bootstrap`.
 
 ## Plan worker
@@ -159,7 +164,7 @@ Choosing **Claude Code (CLI)** in **mind** sets `LLM=CLAUDECODE` and `LLM_CTL=ag
 
 ## Settings
 
-All in `runtime/agent/botd.properties`. **mind** → **Advanced** lists them.
+All in `runtime/agent/botd.properties`. **Mind** → **Advanced** lists them.
 
 | Key | Default | Changes |
 |---|---|---|
@@ -184,8 +189,8 @@ All in `runtime/agent/botd.properties`. **mind** → **Advanced** lists them.
 
 - `LLM` defaults to `VLLM` with no `VLLM_URL`, so a fresh install's first ask errors.
 - In the chat, a command allowed once stays allowed until the page reloads.
-- `dev.code.remember` no longer exists, but the chat shell, the tools prompt, `DEFAULT_TOOLS` and the **memory** form's caption still name it.
-- The chat, `agent.memory` and the **prompts** caption point to `docs/agent-app.md`, `docs/memory.md` and `docs/prompting.md`, which aren't in this repo.
+- `dev.code.remember` no longer exists, but the chat shell, the tools prompt, `DEFAULT_TOOLS` and the **Memory** form's caption still name it.
+- The chat, `agent.memory` and the **Prompts** caption point to `docs/agent-app.md`, `docs/memory.md` and `docs/prompting.md`, which aren't in this repo.
 - With the default timeouts, `CLAUDE_CODE_IDLE_TIMEOUT` (1200 s) is longer than `CLAUDE_CODE_TIMEOUT` (600 s), so only the wall clock ever fires.
 - `set_drive` isn't saved; the drive returns to 4 on restart.
 - `AUTO_APPROVE_TOOLS` and `TOOL_BUDGET` are read when the chat page loads.
@@ -199,14 +204,14 @@ Setup for every check unless it says otherwise: a disposable instance with the o
 | ID | Steps | Expected | Test |
 |---|---|---|---|
 | `AGENT-01` | Build Newbound without the overlay; open Applications and Peers | Builds, runs, no Agent | *none* |
-| `AGENT-02` | Open **mind** → **Conversation**, open **Chat provider** | The nine choices | *none* |
+| `AGENT-02` | Open **Mind** → **Conversation**, open **Chat provider** | The nine choices | *none* |
 | `AGENT-03` | Disconnect from the internet; ask "list the libraries" | Reply with a `list_libraries` cell | *none* |
 | `AGENT-04` | Put `ANTHROPIC_KEY=x` in `botd.properties`; restart; open **Advanced** | Shown as `••••••`, locked; `set_setting` refuses it | *none* |
 | `AGENT-05` | Change **Model**; **Review changes**; **Discard**; change again; **Apply** | Review lists the change; Discard drops it; Apply saves it to the file | *none* |
 | `AGENT-06` | Choose **Gemini** with **Model** empty | "Fill in … before using this provider."; Apply disabled | *none* |
 | `AGENT-07` | Two instances; A `LLM=REMOTE`, `LLM_REMOTE=<B>`; ask on A | B's provider answers | *none* |
 | `AGENT-08` | `LLM=LOCAL` with a released version; ask for a file listing | Plain text, no tool cells | *none* |
-| `AGENT-09` | Type, Shift+Enter, type, Enter | Two-line message sent | *none* |
+| `AGENT-09` | Empty box; type, Shift+Enter, type, Enter | **Send** faded while empty; a two-line message sent | *none* |
 | `AGENT-10` | Ask "read agent.chat's html" | A `dev.code.read_control_facet` cell with args and result | *none* |
 | `AGENT-11` | Ask for a command list | `list_commands` runs with no confirm bar | *none* |
 | `AGENT-12` | Ask it to create a control; type a wrong name; Enter | Refused; then with the right name, it runs | *none* |
@@ -218,17 +223,17 @@ Setup for every check unless it says otherwise: a disposable instance with the o
 | `AGENT-18` | Ask something that needs a confirm; switch tabs | **Agent needs your OK** alert | *none* |
 | `AGENT-19` | Sign out in another tab; send | "Not saved: you've been signed out." with **Sign in again** | *none* |
 | `AGENT-20` | Chat; reload | The same session opens | *none* |
-| `AGENT-21` | Press **new**, chat, open the old session | Both in the list, each intact | *none* |
-| `AGENT-22` | Rename, download, drag a session | New title; `.md` file; new order kept after reload | *none* |
-| `AGENT-23` | **search** a word from one message | That session with an excerpt | *none* |
-| `AGENT-24` | ✕, **sure?** | Gone from the list; the `runtime` record still exists | *none* |
+| `AGENT-21` | Press **New session**, chat, open the old session | Both in the list, each intact | *none* |
+| `AGENT-22` | ⋯ → **Rename**; reload; ⋯ → **Download as Markdown** | The new title after reload; a `.md` file | *none* |
+| `AGENT-23` | **Search sessions** for a word from one message | That session, the word in bold in its excerpt | *none* |
+| `AGENT-24` | ⋯ → **Delete**, **Undo**; then **Delete** and wait 6 s | Back after Undo; then gone, the `runtime` record still exists | *none* |
 | `AGENT-25` | Ask it to stage a control; type `pad` | Mounted; a second stage runs without asking | P "stage answers with the rendered structure (props JSON may hold colons)", "eval drives the control: two clicks from 3 → 5" |
 | `AGENT-26` | Reload after staging | Empty pad; **↻ re-mount** brings it back | P "after a reload the pad is empty", "the thread offers re-mount", "re-mount brings the control back" |
-| `AGENT-27` | Open **memory** | Libraries with domains and counts | *none* |
+| `AGENT-27` | Open **Memory** | Libraries with domains and counts | *none* |
 | `AGENT-28` | Remember an entry with a facet source; edit that facet | "stale? referent changed" | *none* |
 | `AGENT-29` | **✓ reviewed**, **edit**, ✕ **really forget?** | Each appears as a `memory:` patch in the journal list | *none* |
 | `AGENT-30` | **remember** a claim; **+ kb domain** `test-dom` | Entry appears; `kb.test-dom` appears | *none* |
-| `AGENT-31` | Chat twice; **sweep now** | A "swept … · filed … · skipped …" note; filed entries are tagged `unreviewed` | *none* |
+| `AGENT-31` | Chat twice; ⚙ → **Sweep now** | A "swept … · filed … · skipped …" note; filed entries are tagged `unreviewed` | *none* |
 | `AGENT-32` | Add "Answer in French." to the addendum; save; ask | A "saved" note; the reply is in French | *none* |
 | `AGENT-33` | Turn both switches on; restart | Both off after restart | *none* |
 | `AGENT-34` | Set **Self-initiated activity** to 2; apply | `agent.executive.status` drive = 2 | *none* |
@@ -243,5 +248,11 @@ Setup for every check unless it says otherwise: a disposable instance with the o
 | `AGENT-43` | **pause** during a run; **resume** with guidance | Stops at the next boundary; resumes | `test_run_control_contract` |
 | `AGENT-44` | Register `agent-askrow`; ask a mutating question twice | Two typed confirms, one per ask | *none* |
 | `AGENT-45` | Register `agent-describebtn`; **generate ▸** on a command | A drafted description in the field, not yet saved | *none* |
+| `AGENT-46` | ⋯ → **Pin to top**; reload | The session under **Pinned** with a pin in place of its time | *none* |
+| `AGENT-47` | ⋯ → **Move to group** → **New group…** `Test`; drag a second session onto `Test` | `Test` with both sessions; the index rows carry `group` | *none* |
+| `AGENT-48` | Fold `Test`; reload; **+** on `Test`; chat | Still folded; the new session opens in `Test` and stays there after its first save | *none* |
+| `AGENT-49` | Group ⋯ → **Rename** `Test2`; then **Ungroup** | Sessions under `Test2`; then back in the date list, none deleted | *none* |
+| `AGENT-50` | Start a session, chat once; rename another; chat | A few-word name after the first reply; the renamed one keeps its name | *none* |
+| `AGENT-51` | Turn on **Show details**; open **Mind** | Setting names (`LLM`, `ANTHROPIC_MODEL`, …) shown | *none* |
 
 Four features have automated checks. The chat, the gate and the providers have none.
