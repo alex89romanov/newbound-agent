@@ -284,14 +284,26 @@ async function init(host) {
   // owner-checking agent.chat.session_open. Ids are minted server-side with
   // leading entropy, so the store's filename sharding is preserved.
   const userName = (u) => (u && (u.username || u.id || u.displayname)) || "anonymous";
+  // The fallback title, when the agent hasn't named a session (no model, an
+  // error, or not yet): the first message, without an attachment block or a
+  // kickoff opener ("You are continuing/starting/finishing the …"), with a
+  // capital first letter.
   function sessTitle(msgs) {
     const first = (msgs ?? []).find((m) =>
       m.role === "user" && !String(m.content ?? "").startsWith("[CONTEXT]"));
-    const t = String(first?.content ?? "").replace(/\s+/g, " ").trim();
-    return t ? t.slice(0, 48) : "untitled session";
+    let t = String(first?.content ?? "").split("[ATTACHED FILES")[0].replace(/\s+/g, " ").trim();
+    t = t.replace(/^you are (?:now )?(?:continuing|starting|finishing|resuming)\s+(?:with\s+|on\s+)?(?:the\s+)?/i, "");
+    if (!t) return first ? "Attached files" : "Untitled session";
+    t = t.charAt(0).toUpperCase() + t.slice(1);
+    if (t.length <= 48) return t;
+    // cut at a word end, unless that would drop most of it (a long path)
+    const cut = t.slice(0, 48), w = cut.replace(/\s+\S*$/, "");
+    return w.length >= 24 ? w : cut;
   }
   let sessId = null;        // minted server-side on the first save
   let customTitle = null;   // the user's rename, if any — always wins over sessTitle
+  let storedTitle = null;   // the record's saved title (the agent's name for it, or an
+                            // older fallback); kept so a save never changes a title
   let pendingGroup = "";    // a new session started with a group's +: its group, set after the first save
   // the chat title bar: [Group ▸] Title, then "today 14:02 · 6 turns"
   const cbar = host.querySelector(".ag-cbar");
@@ -305,7 +317,7 @@ async function init(host) {
   function updateCbar() {
     // the list's title when the index has this session, so both always agree
     const ix = sessId ? sessIndex.find((x) => x.id === sessId) : null;
-    const title = customTitle || (ix && ix.title) || (messages.length ? sessTitle(messages) : "New session");
+    const title = customTitle || storedTitle || (ix && ix.title) || (messages.length ? sessTitle(messages) : "New session");
     cbar.querySelector(".ag-ctitle").textContent = title;
     cbar.querySelector(".ag-ctitle").title = title;
     const group = sessId ? ((ix && ix.group) || "") : pendingGroup;
@@ -351,7 +363,7 @@ async function init(host) {
     try {
       if (!messages.length) return;
       localStorage.setItem(bkKey(uname), JSON.stringify({
-        sessId, customTitle, time: Date.now(),
+        sessId, customTitle, storedTitle, time: Date.now(),
         messages, transcript: transcript.filter((c) => c.kind !== "busy") }));
     } catch (e) {}
   }
@@ -451,7 +463,7 @@ async function init(host) {
     // busy cells ("thinking…") are UI state, not history: a saved one becomes
     // a permanent thinking spinner when the reply's save never lands.
     const data = {
-      username: userName(me2), title: customTitle || sessTitle(messages),
+      username: userName(me2), title: customTitle || storedTitle || sessTitle(messages),
       ...(customTitle ? { custom_title: customTitle } : {}),
       time: Date.now(),
       messages, transcript: transcript.filter((c) => c.kind !== "busy") };
@@ -530,6 +542,7 @@ async function init(host) {
     transcript = transcript.filter((c) => c.kind !== "busy");
     if (lostReply) transcript.push({ kind: "note", text: "This reply wasn't saved.", time: Date.now() });
     customTitle = (rec && typeof rec.custom_title === "string" && rec.custom_title.trim()) ? rec.custom_title : null;
+    storedTitle = (rec && typeof rec.title === "string" && rec.title.trim()) ? rec.title : null;
     thread.replaceChildren();
     for (const entry of transcript) thread.appendChild(cellEl(entry));
     thread.scrollTop = thread.scrollHeight;
@@ -539,6 +552,7 @@ async function init(host) {
   function newSession(group) {
     sessId = null;
     customTitle = null;
+    storedTitle = null;
     pendingGroup = typeof group === "string" ? group : "";
     clearSaveBanner(false);   // the banner belonged to the previous chat; its backup, if any, stays
     resetPad();
@@ -1638,6 +1652,7 @@ async function init(host) {
       if (!bk.sessId || Number(bk.time) > storeTime) {
         sessId = bk.sessId || null;
         customTitle = bk.customTitle || null;
+        storedTitle = bk.storedTitle || null;
         resetPad();
         messages = bk.messages;
         transcript = (Array.isArray(bk.transcript) ? bk.transcript : []).filter((c) => c.kind !== "busy");
@@ -1960,6 +1975,45 @@ async function init(host) {
   }
 
   // ── ask ──────────────────────────────────────────────────────────────
+  // ── the session's name: after the first reply, one short model call (no
+  // tools, a few hundred characters in, a few words out) names it. A rename
+  // always wins; no model or an error keeps the fallback (sessTitle). The
+  // chat never waits for it.
+  const TITLE_SYS = "You name chat sessions. Reply with the name only: 2 to 6 words, " +
+    "sentence case, no quotes, no full stop.";
+  function cleanTitle(raw) {
+    let t = String(raw || "").trim();
+    if (!t || /^ERROR\b/.test(t)) return "";
+    t = (t.split("\n").find((l) => l.trim()) || "").trim();
+    t = t.replace(/^(?:title|name)\s*:\s*/i, "").replace(/^["'`*_\s]+|["'`*_\s]+$/g, "")
+      .replace(/[.!]+$/, "").replace(/\s+/g, " ").trim();
+    if (t.length > 60) t = t.slice(0, 60).replace(/\s+\S*$/, "");
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+  }
+  async function nameSession(ask, reply) {
+    const mine = messages;              // this chat's array: opening another replaces it
+    await saveChain;                     // the first save has minted the id
+    const id = sessId;
+    if (!id || messages !== mine) return;
+    let r = null;
+    try {
+      r = await invokeP("agent", "llm", "ask_llm", { system_prompt: TITLE_SYS,
+        prompt: "Name this chat.\n\nFirst message:\n" + String(ask).slice(0, 700) +
+          "\n\nFirst reply:\n" + String(reply).slice(0, 500) });
+    } catch (e) { return; }
+    if (!r || r.status !== "ok") return;
+    const t = cleanTitle(typeof r.data === "string" ? r.data : r.msg);
+    if (!t) return;
+    if (messages === mine && sessId === id) {
+      if (customTitle) return;           // renamed while we asked
+      storedTitle = t;
+      updateCbar();
+      persist();
+    }
+    await invokeP("agent", "chat", "session_index", { op: "retitle", id, arg: t });
+    await renderSessions();
+  }
+
   // ── keep the sign-in alive while a turn runs ──────────────────────────
   // The session sweep drops a session 15–30 min after its last REQUEST, and
   // a long turn is one silent command — the reply's save then answered
@@ -2084,6 +2138,10 @@ async function init(host) {
       busyEl.remove();
       transcript.splice(transcript.indexOf(busy), 1);
       pushCell({ kind: "agent", text });
+      // the first good reply: the agent names the session (never awaited)
+      if (!customTitle && !storedTitle && transcript.filter((c) => c.kind === "user").length === 1) {
+        nameSession(typed || message, text);
+      }
       if (Date.now() - turnStart >= 30000) nbAlert("agent.reply", "Agent replied", text);
       invoke("agent", "archivist", "log_turn", {
         venue: "agent-app", ask: message.slice(0, 4000),

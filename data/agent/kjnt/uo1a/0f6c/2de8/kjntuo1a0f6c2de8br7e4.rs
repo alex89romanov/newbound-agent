@@ -271,4 +271,21 @@ if op_l == "regroup" {
     }
     return ok_list(fold());
 }
-err("op must be list | delete | rename | reorder | pin | group | regroup")
+if op_l == "retitle" {
+    // id + arg = the short title the agent made after the first reply. Index
+    // only: the chat saves the record's title itself, on its own save chain,
+    // so this never races a save. A renamed session (custom_title on its
+    // record) keeps its name: retitle is then a no-op.
+    let id = id.trim();
+    if id.is_empty() { return err("id is required for retitle"); }
+    let t = arg.replace('\n', " ").trim().chars().take(80).collect::<String>();
+    if t.is_empty() { return err("arg (the title) is required for retitle"); }
+    if !store.exists("runtime", id) { return err("no such session"); }
+    let data = store.get_data("runtime", id).get_object("data");
+    if !data.has("username") || data.get_string("username") != username { return err("not your session"); }
+    if data.has("custom_title") && !data.get_string("custom_title").trim().is_empty() { return ok_list(fold()); }
+    let row = match carry_row(id, Some(t), None, None) { Some(r) => r, None => return err("no such session") };
+    if !append_row(&row) { return err("cannot write the index"); }
+    return ok_list(fold());
+}
+err("op must be list | delete | rename | reorder | pin | group | regroup | retitle")
