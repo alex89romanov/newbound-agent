@@ -292,7 +292,7 @@ async function init(host) {
   }
   let sessId = null;        // minted server-side on the first save
   let customTitle = null;   // the user's rename, if any — always wins over sessTitle
-  let sessGroup = "";       // the open session's group ("" = none), from the index
+  let pendingGroup = "";    // a new session started with a group's +: its group, set after the first save
   // the chat title bar: [Group ▸] Title, then "today 14:02 · 6 turns"
   const cbar = host.querySelector(".ag-cbar");
   function dayWord(t) {
@@ -308,10 +308,12 @@ async function init(host) {
     const title = customTitle || (ix && ix.title) || (messages.length ? sessTitle(messages) : "New session");
     cbar.querySelector(".ag-ctitle").textContent = title;
     cbar.querySelector(".ag-ctitle").title = title;
+    const group = sessId ? ((ix && ix.group) || "") : pendingGroup;
     const g = cbar.querySelector(".ag-cgroup");
-    g.textContent = sessGroup;
-    g.hidden = !sessGroup;
-    cbar.querySelector(".ag-csep").hidden = !sessGroup;
+    g.textContent = group;
+    g.title = group;
+    g.hidden = !group;
+    cbar.querySelector(".ag-csep").hidden = !group;
     const first = transcript.find((c) => c.time);
     const turns = transcript.filter((c) => c.kind === "user").length;
     let meta = "";
@@ -483,6 +485,11 @@ async function init(host) {
       ownerName = userName(me2);
       // keep the sidebar (index) in step with the store (truth)
       await invokeP("agent", "chat", "session_touch", { id: sessId });
+      // started with a group's +: it joins that group once it exists
+      if (!hadId && pendingGroup) {
+        await invokeP("agent", "chat", "session_index", { op: "group", id: sessId, arg: pendingGroup });
+        pendingGroup = "";
+      }
       // the store now holds this chat: drop its browser backup. Delete only a
       // backup that is this chat's — a matching id, or a null-id backup once an
       // id was just minted for it (hadId false).
@@ -509,6 +516,10 @@ async function init(host) {
     const r = await invokeP("agent", "chat", "session_open", { id });
     const rec = (r.status === "ok" && r.data && r.data.data) ? r.data.data : null;
     sessId = id;
+    pendingGroup = "";
+    // opening a session inside a folded group unfolds that group
+    const inGroup = sessIndex.find((x) => x.id === id);
+    if (inGroup && inGroup.group && isFolded(inGroup.group)) setFolded(inGroup.group, false);
     resetPad();
     messages = (rec && Array.isArray(rec.messages)) ? rec.messages : [];
     transcript = (rec && Array.isArray(rec.transcript)) ? rec.transcript : [];
@@ -525,14 +536,25 @@ async function init(host) {
     updateCbar();
     await renderSessions();
   }
-  function newSession() {
+  function newSession(group) {
     sessId = null;
     customTitle = null;
+    pendingGroup = typeof group === "string" ? group : "";
     clearSaveBanner(false);   // the banner belonged to the previous chat; its backup, if any, stays
     resetPad();
     messages = [];
     transcript = [];
     thread.replaceChildren();
+    if (pendingGroup) {
+      // a DOM-only hint (never saved); the first message replaces the empty thread
+      const hint = document.createElement("div");
+      hint.className = "ag-hint";
+      hint.append("Starts in ");
+      const b = document.createElement("b");
+      b.textContent = pendingGroup;
+      hint.append(b, ". Type your first message; the agent names the session after its first reply.");
+      thread.appendChild(hint);
+    }
     updateCbar();
     renderSessions();
     input.focus();
@@ -611,6 +633,7 @@ async function init(host) {
       }
     });
     row.querySelector(".more").addEventListener("click", (ev) => { ev.stopPropagation(); openRowMenu(s, row); });
+    makeDraggable(row, s);
     return row;
   }
   function listLabel(text) {
@@ -629,33 +652,6 @@ async function init(host) {
     updateCbar();
     drawList();
   }
-  function drawList() {
-    if (sessQuery) return;
-    if (listHold) { listDirty = true; return; }
-    const keep = sessListEl.scrollTop;
-    sessListEl.replaceChildren();
-    const live = sessIndex.filter((s) => !pendingDel.has(s.id));
-    const newest = (a, b) => b.time - a.time;
-    const pinned = live.filter((s) => s.pinned).sort(newest);
-    if (pinned.length) {
-      listLabel("pinned");
-      for (const s of pinned) sessListEl.appendChild(sessRow(s, null));
-    }
-    let last = null;
-    for (const s of live.filter((x) => !x.pinned).sort(newest)) {
-      const b = dateBucket(s.time);
-      if (b !== last) { listLabel(b); last = b; }
-      sessListEl.appendChild(sessRow(s, rowTime(s.time)));
-    }
-    if (!live.length) {
-      const p = document.createElement("div");
-      p.className = "ag-found";
-      p.textContent = "No sessions yet. Your chats show up here.";
-      sessListEl.appendChild(p);
-    }
-    sessListEl.scrollTop = keep;
-  }
-
   // ── the row ⋯ menu ──
   const menuEl = document.createElement("div");
   menuEl.className = "ag-menu";
@@ -666,11 +662,12 @@ async function init(host) {
   function closeMenu(refocus) {
     if (menuEl.hidden) return;
     menuEl.hidden = true;
+    closeSubmenu();
     const m = menuFor;
     menuFor = null;
     if (m) {
       m.row.classList.remove("menu-open");
-      if (refocus && m.row.isConnected) m.row.querySelector(".more").focus();
+      if (refocus && m.row.isConnected) m.row.querySelector(".more, .gmore").focus();
     }
     release();
   }
@@ -681,6 +678,7 @@ async function init(host) {
     b.setAttribute("role", "menuitem");
     b.textContent = label;
     b.addEventListener("click", () => { closeMenu(false); fn(); });
+    if (el === menuEl) b.addEventListener("pointerenter", () => { if (!subEl.hidden) closeSubmenu(); });
     el.appendChild(b);
     return b;
   }
@@ -692,7 +690,7 @@ async function init(host) {
     el.style.left = Math.max(8, (alignRight ? a.right : a.left) - b.left - (alignRight ? el.offsetWidth : 0)) + "px";
   }
   function openRowMenu(s, row) {
-    if (menuFor && menuFor.s.id === s.id) { closeMenu(true); return; }
+    if (menuFor && menuFor.s && menuFor.s.id === s.id) { closeMenu(true); return; }
     closeMenu(false);
     hold();
     menuFor = { s, row };
@@ -700,6 +698,18 @@ async function init(host) {
     menuEl.replaceChildren();
     menuItem(menuEl, "Rename", () => renameRow(s.id));
     menuItem(menuEl, s.pinned ? "Unpin" : "Pin to top", () => pinSession(s, !s.pinned));
+    const mv = document.createElement("button");
+    mv.type = "button";
+    mv.className = "ag-mi";
+    mv.setAttribute("role", "menuitem");
+    mv.setAttribute("aria-haspopup", "menu");
+    mv.innerHTML = 'Move to group<span class="arr" aria-hidden="true">▸</span>';
+    mv.addEventListener("click", () => { if (subEl.hidden) { openSubmenu(s, mv); subEl.querySelector(".ag-mi").focus(); } else closeSubmenu(); });
+    mv.addEventListener("pointerenter", () => openSubmenu(s, mv));
+    mv.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowRight") { ev.preventDefault(); ev.stopPropagation(); openSubmenu(s, mv); subEl.querySelector(".ag-mi").focus(); }
+    });
+    menuEl.appendChild(mv);
     menuItem(menuEl, "Download as Markdown", () => downloadSession(s));
     menuEl.appendChild(document.createElement("hr"));
     menuItem(menuEl, "Delete", () => deleteSession(s), "dang");
@@ -719,10 +729,304 @@ async function init(host) {
   });
   const onListDocDown = (ev) => {
     if (menuEl.hidden || !ev.target.closest) return;
-    if (ev.target.closest(".ag-menu") || ev.target.closest(".ag-srow .more")) return;
+    if (ev.target.closest(".ag-menu") || ev.target.closest(".ag-srow .more, .ag-ghdr .gmore")) return;
     closeMenu(false);
   };
   document.addEventListener("pointerdown", onListDocDown);
+
+  // ── groups ── one group per session, named on the server's index rows; a
+  // group exists while a session names it. Their order and folded state are
+  // this browser's, per user (localStorage); new groups go to the end.
+  let listUser = "anonymous";
+  userP().then((u) => { listUser = userName(u ?? {}); }).catch(() => {});
+  const gKey = (k) => `agent.chat.${k}.${listUser}`;
+  const lsJson = (k, dflt) => { try { const v = JSON.parse(localStorage.getItem(gKey(k))); return v ?? dflt; } catch (e) { return dflt; } };
+  const lsJsonSet = (k, v) => { try { localStorage.setItem(gKey(k), JSON.stringify(v)); } catch (e) {} };
+  function groupOrder(names) {
+    const saved = lsJson("gorder", []).filter((n) => names.includes(n));
+    const added = names.filter((n) => !saved.includes(n));
+    const order = saved.concat(added);
+    if (added.length) lsJsonSet("gorder", order);
+    return order;
+  }
+  const isFolded = (name) => lsJson("gfold", []).includes(name);
+  function setFolded(name, on) {
+    const f = lsJson("gfold", []).filter((n) => n !== name);
+    if (on) f.push(name);
+    lsJsonSet("gfold", f);
+  }
+  function renameGroupKeys(from, to) {
+    lsJsonSet("gorder", lsJson("gorder", []).map((n) => n === from ? to : n).filter((n, i, a) => a.indexOf(n) === i));
+    const f = lsJson("gfold", []);
+    if (f.includes(from)) setFolded(to, true);
+    setFolded(from, false);
+  }
+  let dragSid = null;            // a row being dragged onto a group
+  function groupHeader(name, count, open) {
+    const h = document.createElement("div");
+    h.className = "ag-ghdr";
+    h.dataset.group = name;
+    h.tabIndex = 0;
+    h.setAttribute("role", "button");
+    h.setAttribute("aria-expanded", open ? "true" : "false");
+    h.innerHTML = `<span class="n"></span><span class="cnt"></span>${svgUse(open ? "chev" : "chevr", "chev")}` +
+      `<span class="acts"><button type="button" class="ag-ib gplus" aria-label="New session in this group">${svgUse("plus")}</button>` +
+      `<button type="button" class="ag-ib gmore" aria-label="Group menu" aria-haspopup="menu">${svgUse("dots")}</button></span>`;
+    h.querySelector(".n").textContent = name;
+    h.querySelector(".cnt").textContent = String(count);
+    h.title = name;
+    const toggle = () => { setFolded(name, open); drawList(); focusGroup(name); };
+    h.addEventListener("click", (ev) => { if (ev.target.closest(".acts") || h.classList.contains("editing")) return; toggle(); });
+    h.addEventListener("keydown", (ev) => {
+      if (ev.target !== h) return;
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); }
+      else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const all = Array.from(sessListEl.querySelectorAll(".ag-srow, .ag-ghdr"));
+        const n = all[all.indexOf(h) + (ev.key === "ArrowDown" ? 1 : -1)];
+        if (n) n.focus();
+      }
+    });
+    h.querySelector(".gplus").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (isFolded(name)) setFolded(name, false);
+      newSession(name);
+    });
+    h.querySelector(".gmore").addEventListener("click", (ev) => { ev.stopPropagation(); openGroupMenu(name, h); });
+    // drop a session row on a group to move it there
+    h.addEventListener("dragover", (ev) => {
+      if (!dragSid) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "move";
+      h.classList.add("drop");
+    });
+    h.addEventListener("dragleave", (ev) => { if (!h.contains(ev.relatedTarget)) h.classList.remove("drop"); });
+    h.addEventListener("drop", async (ev) => {
+      ev.preventDefault();
+      h.classList.remove("drop");
+      const sid = dragSid;
+      dragSid = null;
+      const s = sid && sessIndex.find((x) => x.id === sid);
+      if (s && s.group !== name) await moveToGroup(s, name);
+    });
+    return h;
+  }
+  function focusGroup(name) {
+    const h = sessListEl.querySelector(`.ag-ghdr[data-group="${CSS.escape(name)}"]`);
+    if (h) h.focus();
+  }
+  // rows can be dragged, but only onto a group (pin replaced reordering)
+  const dragGhost = document.createElement("div");
+  dragGhost.className = "ag-drag";
+  sessAsideEl.appendChild(dragGhost);
+  function makeDraggable(row, s) {
+    row.draggable = true;
+    row.addEventListener("dragstart", (ev) => {
+      if (row.classList.contains("editing")) { ev.preventDefault(); return; }
+      closeMenu(false);
+      dragSid = s.id;
+      row.classList.add("dragging");
+      ev.dataTransfer.setData("text/plain", s.title);
+      ev.dataTransfer.effectAllowed = "move";
+      dragGhost.textContent = s.title;
+      try { ev.dataTransfer.setDragImage(dragGhost, 24, 18); } catch (e) {}
+    });
+    row.addEventListener("dragend", () => {
+      dragSid = null;
+      row.classList.remove("dragging");
+      for (const el of sessListEl.querySelectorAll(".ag-ghdr.drop")) el.classList.remove("drop");
+    });
+  }
+  async function moveToGroup(s, name) {
+    if (name && isFolded(name) && s.id === sessId) setFolded(name, false);
+    await invokeP("agent", "chat", "session_index", { op: "group", id: s.id, arg: name });
+    if (name) groupOrder(Array.from(new Set(sessIndex.map((x) => x.group).filter(Boolean).concat([name]))));
+    await renderSessions();
+  }
+  function drawList() {
+    if (sessQuery) return;
+    if (listHold) { listDirty = true; return; }
+    const keep = sessListEl.scrollTop;
+    sessListEl.replaceChildren();
+    const live = sessIndex.filter((s) => !pendingDel.has(s.id));
+    const newest = (a, b) => b.time - a.time;
+    const pinned = live.filter((s) => s.pinned).sort(newest);
+    if (pinned.length) {
+      listLabel("pinned");
+      for (const s of pinned) sessListEl.appendChild(sessRow(s, null));
+    }
+    // groups: pinned sessions show under Pinned only
+    const names = Array.from(new Set(live.map((s) => s.group).filter(Boolean)));
+    if (pendingGroup && !sessId && !names.includes(pendingGroup)) names.push(pendingGroup);
+    const order = groupOrder(names);
+    if (order.length) {
+      listLabel("groups");
+      for (const name of order) {
+        const members = live.filter((s) => s.group === name && !s.pinned).sort(newest);
+        const startingHere = !sessId && pendingGroup === name;
+        const open = !isFolded(name);
+        sessListEl.appendChild(groupHeader(name, members.length + (startingHere ? 1 : 0), open));
+        if (!open) continue;
+        if (startingHere) {
+          const row = document.createElement("div");
+          row.className = "ag-srow on new";
+          row.setAttribute("aria-current", "true");
+          row.innerHTML = `<span class="t">New session</span><span class="tm">now</span>`;
+          sessListEl.appendChild(row);
+        }
+        for (const s of members) sessListEl.appendChild(sessRow(s, rowTime(s.time)));
+      }
+      const end = document.createElement("div");
+      end.className = "ag-gend";
+      sessListEl.appendChild(end);
+    }
+    let last = null;
+    for (const s of live.filter((x) => !x.pinned && !x.group).sort(newest)) {
+      const b = dateBucket(s.time);
+      if (b !== last) { listLabel(b); last = b; }
+      sessListEl.appendChild(sessRow(s, rowTime(s.time)));
+    }
+    if (!live.length && !(pendingGroup && !sessId)) {
+      const p = document.createElement("div");
+      p.className = "ag-found";
+      p.textContent = "No sessions yet. Your chats show up here.";
+      sessListEl.appendChild(p);
+    }
+    sessListEl.scrollTop = keep;
+  }
+  // the group ⋯ menu: Rename, Ungroup (its sessions go back to the date list)
+  function openGroupMenu(name, h) {
+    if (menuFor && menuFor.group === name) { closeMenu(true); return; }
+    closeMenu(false);
+    hold();
+    menuFor = { group: name, row: h };
+    h.classList.add("menu-open");
+    menuEl.replaceChildren();
+    menuItem(menuEl, "Rename", () => renameGroup(name));
+    menuItem(menuEl, "Ungroup", async () => {
+      await invokeP("agent", "chat", "session_index", { op: "regroup", id: "", arg: JSON.stringify({ from: name, to: "" }) });
+      lsJsonSet("gorder", lsJson("gorder", []).filter((n) => n !== name));
+      setFolded(name, false);
+      await renderSessions();
+    });
+    menuEl.hidden = false;
+    placeMenu(menuEl, h.querySelector(".gmore"), true);
+    menuEl.querySelector(".ag-mi").focus();
+  }
+  // a group's name becomes a field in place: Enter saves, Escape cancels
+  function nameField(h, value, onDone) {
+    hold();
+    h.classList.add("editing");
+    const inp = document.createElement("input");
+    inp.className = "ag-gin";
+    inp.value = value;
+    inp.maxLength = 80;
+    inp.setAttribute("aria-label", "Group name");
+    h.querySelector(".n").replaceWith(inp);
+    let done = false;
+    const finish = async (commit) => {
+      if (done) return;
+      done = true;
+      const v = inp.value.replace(/\s+/g, " ").trim();
+      await onDone(commit && v ? v : null);
+      release();
+      await renderSessions();
+    };
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+    });
+    inp.addEventListener("blur", () => finish(false));
+    inp.addEventListener("click", (e) => e.stopPropagation());
+    inp.focus();
+    inp.select();
+  }
+  function renameGroup(name) {
+    const h = sessListEl.querySelector(`.ag-ghdr[data-group="${CSS.escape(name)}"]`);
+    if (!h) return;
+    nameField(h, name, async (v) => {
+      if (!v || v === name) return;
+      await invokeP("agent", "chat", "session_index", { op: "regroup", id: "", arg: JSON.stringify({ from: name, to: v }) });
+      renameGroupKeys(name, v);
+    });
+  }
+  // New group…: a header with a name field appears at the end of the groups,
+  // the session row under it. Enter makes the group and moves the session in;
+  // Escape leaves the session where it was.
+  function newGroupFor(s) {
+    const row = sessListEl.querySelector(`.ag-srow[data-sid="${CSS.escape(s.id)}"]`);
+    let end = sessListEl.querySelector(".ag-gend");
+    if (!end) {
+      // no groups yet: the section opens just before the date list
+      const firstDate = Array.from(sessListEl.children).find((e) =>
+        e.classList.contains("ag-glbl") && e.textContent !== "pinned");
+      end = document.createElement("div");
+      end.className = "ag-gend";
+      sessListEl.insertBefore(end, firstDate || null);
+      listLabelBefore("groups", end);
+    }
+    const h = groupHeader("", 1, true);
+    h.querySelector(".cnt").textContent = "";
+    sessListEl.insertBefore(h, end);
+    if (row) sessListEl.insertBefore(row, end);
+    h.scrollIntoView({ block: "nearest" });
+    nameField(h, "", async (v) => {
+      if (!v) return;
+      await invokeP("agent", "chat", "session_index", { op: "group", id: s.id, arg: v });
+      groupOrder(Array.from(new Set(sessIndex.map((x) => x.group).filter(Boolean).concat([v]))));
+      setFolded(v, false);
+    });
+  }
+  function listLabelBefore(text, before) {
+    const d = document.createElement("div");
+    d.className = "ag-glbl";
+    d.textContent = text;
+    sessListEl.insertBefore(d, before || null);
+  }
+  // Move to group ▸: the groups (not its own), then New group…
+  const subEl = document.createElement("div");
+  subEl.className = "ag-menu sub";
+  subEl.setAttribute("role", "menu");
+  subEl.hidden = true;
+  sessAsideEl.appendChild(subEl);
+  function openSubmenu(s, item) {
+    subEl.replaceChildren();
+    const names = groupOrder(Array.from(new Set(sessIndex.map((x) => x.group).filter(Boolean))));
+    for (const n of names) {
+      if (n === s.group) continue;
+      menuItem(subEl, n, () => moveToGroup(s, n));
+    }
+    if (s.group) menuItem(subEl, "Remove from group", () => moveToGroup(s, ""));
+    if (subEl.children.length) subEl.appendChild(document.createElement("hr"));
+    const ng = menuItem(subEl, "New group…", () => newGroupFor(s));
+    ng.insertAdjacentHTML("afterbegin", svgUse("plus"));
+    item.classList.add("act");
+    subEl.hidden = false;
+    const a = item.getBoundingClientRect(), b = sessAsideEl.getBoundingClientRect(), m = menuEl.getBoundingClientRect();
+    let top = a.top - b.top - 4;
+    if (top + subEl.offsetHeight > window.innerHeight - b.top - 8) top = Math.max(8, window.innerHeight - b.top - 8 - subEl.offsetHeight);
+    subEl.style.top = top + "px";
+    subEl.style.left = (m.right - b.left - 4) + "px";
+  }
+  function closeSubmenu() {
+    subEl.hidden = true;
+    for (const el of menuEl.querySelectorAll(".ag-mi.act")) el.classList.remove("act");
+  }
+  subEl.addEventListener("keydown", (ev) => {
+    const items = Array.from(subEl.querySelectorAll(".ag-mi"));
+    const i = items.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const n = items[(i + (ev.key === "ArrowDown" ? 1 : items.length - 1)) % items.length];
+      if (n) n.focus();
+    } else if (ev.key === "ArrowLeft" || ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const back = menuEl.querySelector(".ag-mi.act");
+      closeSubmenu();
+      if (back) back.focus();
+    } else if (ev.key === "Tab") closeMenu(false);
+  });
 
   // Rename: the title turns into a field in place. Enter saves, Escape or
   // leaving the field cancels.
@@ -905,7 +1209,7 @@ async function init(host) {
     for (const h of hits) {
       const ix = sessIndex.find((x) => x.id === h.id) || {};
       const s = { ...ix, id: h.id, title: h.title, time: h.time };
-      const row = sessRow(s, hitTime(h.time));
+      const row = sessRow(s, (s.group ? s.group + " · " : "") + hitTime(h.time));
       row.classList.add("two");
       const l1 = document.createElement("span");
       l1.className = "l1";
@@ -1307,6 +1611,7 @@ async function init(host) {
 
   function pushCell(entry) {
     if (entry.time == null) entry.time = Date.now();
+    thread.querySelector(".ag-hint")?.remove();
     transcript.push(entry);
     thread.appendChild(cellEl(entry));
     thread.scrollTop = thread.scrollHeight;
@@ -1350,7 +1655,7 @@ async function init(host) {
     if (!restored) { ix.length ? await openSession(ix[0].id) : await renderSessions(); } }
 
   // new session — the current one stays in the sidebar; nothing is lost.
-  host.querySelector(".ag-newsession").addEventListener("click", newSession);
+  host.querySelector(".ag-newsession").addEventListener("click", () => newSession());
 
   // ── sessions ↔ chat divider: drag to resize, dblclick resets, width persists ──
   const sessAside = host.querySelector(".ag-sessions");
@@ -1901,6 +2206,8 @@ async function init(host) {
   fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
   const chatMain = host.querySelector(".ag-chat-main");
   chatMain.addEventListener("dragover", (ev) => {
+    // only files: a session row dragged toward a group is not an attachment
+    if (!ev.dataTransfer || !Array.from(ev.dataTransfer.types || []).includes("Files")) return;
     ev.preventDefault();
     chatMain.classList.add("ag-drop-hot");
   });

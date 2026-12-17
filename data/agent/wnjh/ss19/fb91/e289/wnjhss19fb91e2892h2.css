@@ -124,8 +124,9 @@
 /* ── chat ── */
 [data-pane="chat"] { flex-direction: row; }
 /* ── the session list (DESIGN.md §X.4) ── */
-.ag-app .ag-sessions { width: 280px; flex: none; position: relative; display: flex; flex-direction: column;
-  background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; }
+/* overflow stays visible so the Move to group submenu can reach past the list */
+.ag-app .ag-sessions { width: 280px; flex: none; position: relative; z-index: 2; display: flex; flex-direction: column;
+  background: var(--panel); border-right: 1px solid var(--line); }
 .ag-app .ag-sess-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; scrollbar-width: thin;
   scrollbar-color: var(--panel-3) transparent; }
 /* section labels: small uppercase mono; title, label and ⌂ share the 16px left line */
@@ -158,6 +159,36 @@
 .ag-app .ag-srow .snip { display: block; margin-top: 2px; font-size: 12px; color: var(--text-dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ag-app .ag-srow .snip b { color: var(--text); font-weight: 500; }
+/* groups: 36px headers, the name in the body font (so they don't read as
+   date labels); the count and fold arrow sit in the times' column. Hover
+   swaps them for + (new session in the group) and ⋯. */
+.ag-app .ag-ghdr { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; margin-top: 8px;
+  padding: 0 14px; border-left: 2px solid transparent; font-size: 13px; font-weight: 500; color: var(--text);
+  cursor: pointer; outline: none; user-select: none; }
+.ag-app .ag-glbl + .ag-ghdr { margin-top: 0; }
+.ag-app .ag-ghdr .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-app .ag-ghdr .cnt { position: relative; top: .4px; font: 11px var(--mono, ui-monospace, monospace); color: var(--text-dim); }
+/* the arrow's drawn right end is 11.5/16 in: -4.5px puts it on the times' right edge */
+.ag-app .ag-ghdr .chev { width: 16px; height: 16px; flex: none; margin-right: -4.5px; color: var(--text-dim); }
+.ag-app .ag-ghdr .acts { display: none; margin-right: -8px; }
+.ag-app .ag-ghdr .acts .ag-ib { width: 28px; height: 28px; }
+.ag-app .ag-ghdr:hover, .ag-app .ag-ghdr:focus-visible, .ag-app .ag-ghdr:focus-within, .ag-app .ag-ghdr.menu-open,
+.ag-app .ag-ghdr.editing { background: var(--panel-2); }
+.ag-app .ag-ghdr:hover .cnt, .ag-app .ag-ghdr:hover .chev, .ag-app .ag-ghdr:focus-within .cnt, .ag-app .ag-ghdr:focus-within .chev,
+.ag-app .ag-ghdr.menu-open .cnt, .ag-app .ag-ghdr.menu-open .chev { display: none; }
+.ag-app .ag-ghdr:hover .acts, .ag-app .ag-ghdr:focus-within .acts, .ag-app .ag-ghdr.menu-open .acts { display: inline-flex; }
+.ag-app .ag-ghdr.editing .acts, .ag-app .ag-ghdr.editing .cnt, .ag-app .ag-ghdr.editing .chev { display: none; }
+.ag-app .ag-ghdr.drop { background: var(--accent-tint, rgba(240,166,60,.10)); box-shadow: inset 0 0 0 1px var(--accent); }
+.ag-app .ag-gin { flex: 1; min-width: 0; height: 28px; margin-left: -9px; padding: 0 8px; border: 1px solid var(--accent);
+  border-radius: 6px; background: var(--ground); color: var(--text); font: 13px var(--sans, system-ui, sans-serif); outline: none; }
+.ag-app .ag-gend { height: 8px; }
+.ag-app .ag-srow.new .t { color: var(--text-dim); }
+.ag-app .ag-srow.new { cursor: default; }
+.ag-app .ag-srow.dragging { opacity: .35; }
+/* the drag picture: a tilted card */
+.ag-app .ag-drag { position: fixed; top: -200px; left: 0; width: 230px; height: 36px; display: flex; align-items: center;
+  padding: 0 12px; background: var(--panel-3); border: 1px solid var(--line); border-radius: 8px; font-size: 13px;
+  color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform: rotate(-1.5deg); }
 /* the ⋯ menu */
 .ag-app .ag-menu { position: absolute; z-index: 20; width: 200px; padding: 4px; background: var(--panel-2);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.6); }
@@ -169,6 +200,7 @@
 .ag-app .ag-mi .arr { margin-left: auto; color: var(--text-dim); font-size: 11px; }
 .ag-app .ag-mi svg { width: 14px; height: 14px; flex: none; }
 .ag-app .ag-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.ag-app .ag-menu.sub { width: 190px; z-index: 21; }
 /* Session deleted. [Undo] */
 .ag-app .ag-toast { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 15; height: 40px;
   display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; background: var(--panel-3);
@@ -192,6 +224,9 @@
 .ag-app .ag-padtoggle { margin-left: auto; flex: none; }
 .ag-thread { flex: 1; overflow-y: auto; padding: 24px;
   display: flex; flex-direction: column; gap: 10px; }
+.ag-hint { color: var(--text-dim); font-size: 13px; margin-top: 4px; }
+.ag-hint b { color: var(--text); font-weight: 500; }
+.ag-app .ag-sdiv { position: relative; z-index: 3; }
 .ag-cell { max-width: 780px; border-radius: 10px; padding: 8px 12px;
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .ag-user { align-self: flex-end; background: var(--panel); border: 1px solid var(--line); }
