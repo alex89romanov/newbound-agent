@@ -130,7 +130,7 @@
 .ag-app .ag-sess-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; scrollbar-width: thin;
   scrollbar-color: var(--panel-3) transparent; }
 /* section labels: small uppercase mono; title, label and ⌂ share the 16px left line */
-.ag-app .ag-glbl { padding: 14px 16px 6px; font: 11px/1.5 var(--mono, ui-monospace, monospace); letter-spacing: .06em;
+.ag-app .ag-glbl { padding: 14px 16px 6px; font: 11px/13px var(--mono, ui-monospace, monospace); letter-spacing: .06em;
   text-transform: uppercase; color: var(--text-dim); }
 .ag-app .ag-sess-list > .ag-glbl:first-child { padding-top: 4px; }
 .ag-app .ag-found { padding: 12px 16px 6px; font-size: 13px; color: var(--text-dim); }
@@ -165,7 +165,6 @@
 .ag-app .ag-ghdr { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; margin-top: 8px;
   padding: 0 14px; border-left: 2px solid transparent; font-size: 13px; font-weight: 500; color: var(--text);
   cursor: pointer; outline: none; user-select: none; }
-.ag-app .ag-glbl + .ag-ghdr { margin-top: 0; }
 .ag-app .ag-ghdr .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-app .ag-ghdr .cnt { position: relative; top: .4px; font: 11px var(--mono, ui-monospace, monospace); color: var(--text-dim); }
 /* the arrow's drawn right end is 11.5/16 in: -4.5px puts it on the times' right edge */
@@ -216,6 +215,8 @@
 /* the chat title bar: [Group ▸] Title · time · N turns, Pad on the right */
 .ag-app .ag-cbar { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 24px;
   border-bottom: 1px solid var(--line-soft); min-width: 0; }
+/* group, title and meta share one baseline; the line sits on the bar's centre */
+.ag-app .ag-cline { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ag-app .ag-ctitle { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ag-app .ag-cgroup { font-size: 14px; color: var(--text-dim); white-space: nowrap; flex: none; max-width: 30%;
   overflow: hidden; text-overflow: ellipsis; }
@@ -226,7 +227,8 @@
   display: flex; flex-direction: column; gap: 10px; }
 .ag-hint { color: var(--text-dim); font-size: 13px; margin-top: 4px; }
 .ag-hint b { color: var(--text); font-weight: 500; }
-.ag-app .ag-sdiv { position: relative; z-index: 3; }
+/* the resize handle overlays the list's edge: no layout width of its own */
+.ag-app .ag-sdiv { position: relative; z-index: 3; margin-right: -3px; }
 .ag-cell { max-width: 780px; border-radius: 10px; padding: 8px 12px;
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .ag-user { align-self: flex-end; background: var(--panel); border: 1px solid var(--line); }
