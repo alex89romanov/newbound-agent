@@ -389,7 +389,7 @@ async function init(host) {
       el.style.cssText = "display:flex;gap:10px;align-items:center;flex-wrap:wrap;" +
         "margin:6px 8px;padding:8px 12px;border:1px solid #5a2a2e;border-radius:6px;" +
         "background:#2a1416;color:#e7a3a3;font-size:13px;line-height:1.4;";
-      chatMain.insertBefore(el, chatMain.firstChild);
+      chatMain.insertBefore(el, chatMain.querySelector(".ag-cbar").nextSibling);   // under the title bar
     }
     el.style.borderColor = "#5a2a2e"; el.style.background = "#2a1416"; el.style.color = "#e7a3a3";
     el.replaceChildren();
