@@ -463,7 +463,10 @@ async function init(host) {
     // busy cells ("thinking…") are UI state, not history: a saved one becomes
     // a permanent thinking spinner when the reply's save never lands.
     const data = {
-      username: userName(me2), title: customTitle || storedTitle || sessTitle(messages),
+      // A chat keeps its owner: after a sign-in elsewhere this page's socket
+      // can answer anonymous while the save still lands through the cookie.
+      username: signedIn(me2) ? userName(me2) : (ownerName || userName(me2)),
+      title: customTitle || storedTitle || sessTitle(messages),
       ...(customTitle ? { custom_title: customTitle } : {}),
       time: Date.now(),
       messages, transcript: transcript.filter((c) => c.kind !== "busy") };
@@ -494,7 +497,7 @@ async function init(host) {
     }
     if (w && w.status === "ok" && w.id) {
       sessId = w.id;
-      ownerName = userName(me2);
+      if (signedIn(me2) || !ownerName) ownerName = userName(me2);
       // keep the sidebar (index) in step with the store (truth)
       await invokeP("agent", "chat", "session_touch", { id: sessId });
       // started with a group's +: it joins that group once it exists
