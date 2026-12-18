@@ -1,0 +1,1 @@
+{"desc":"Adds Connectors to the Automations app's Connections tab: the connector libraries the agent built, and Build a connector, which has the agent write a small library for a service that has no MCP server.","name":"agent-connectors","selector":".au-connector-slot","target_ctl":"automations","target_lib":"automations"}

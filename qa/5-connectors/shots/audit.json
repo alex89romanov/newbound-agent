@@ -1,0 +1,19 @@
+{
+ "17-zoom2-page-dialog-1440.png": {
+  "audit": {
+   "vw": 1440,
+   "docW": 1440,
+   "controlHeights": [],
+   "overflow": [],
+   "clipped": [],
+   "unlabeled": 0,
+   "hintsShown": 0,
+   "dialog": null,
+   "pageDialog": [
+    980,
+    1900
+   ]
+  },
+  "consoleErrors": []
+ }
+}

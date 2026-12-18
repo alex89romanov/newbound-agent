@@ -1,0 +1,1 @@
+{"kinds":[{"kind":"agent.approval","what":"Agent needs your OK","default":true},{"kind":"agent.reply","what":"Agent replied (after a long wait)","default":true}]}

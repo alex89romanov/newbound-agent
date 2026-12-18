@@ -1,5 +1,6 @@
 // This file is auto-generated and managed by the flowlang build script.
 use flowlang::rustcmd::Transform;
+pub mod connectors;
 pub mod memorypane;
 pub mod committer;
 pub mod agentloop;
@@ -35,4 +36,5 @@ pub fn cmdinit(cmds: &mut Vec<(String, Transform, String)>) {
     agentloop::cmdinit(cmds);
     committer::cmdinit(cmds);
     memorypane::cmdinit(cmds);
+    connectors::cmdinit(cmds);
 }
