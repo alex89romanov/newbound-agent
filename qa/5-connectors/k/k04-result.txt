@@ -1,0 +1,12 @@
+PASS K04a the connector's commands are in automations.catalog
+PASS K04b token stored in the vault as fakesvc
+PASS K04c automation saved
+PASS K04d run started
+PASS K04e the run is ok
+PASS K04f step 2 lists the item step 1 created through the connector
+PASS K04g the run record shows the masked secret, never the token
+PASS K05 the token is nowhere in the library, its crate source or its repo history
+PASS K05b one commit in the connector's repo
+PASS K08b no build record holds the pasted token
+PASS K07 git status of the other checkouts unchanged by the build
+11 passed, 0 failed

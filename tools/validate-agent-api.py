@@ -86,6 +86,9 @@ def main():
         r = get(base, sid, "/app/login", {"user": a.user, "pass": a.password})
         if r.get("status") != "ok":
             sys.exit("Login failed: {}".format(r))
+        # The server may move the session to a new id at login; keep the one
+        # the reply names (it also replaces an id it never issued).
+        sid = r.get("sessionid") or sid
 
     # Discover the agent.code control and its command ids (CONTRACT §2.3).
     controls = get(base, sid, "/app/read", {"lib": "agent", "id": "controls"})
