@@ -65,8 +65,9 @@ seed scratch      crate
 
 # The brain is instance-owned (docs/one-memory-cycle.md A4): nothing under
 # data/kb is tracked (bdc31ba ended the A4 freeze) and .gitignore hides it
-# all, so there is nothing to skip-worktree. setup.sh step 9 fills an empty
-# or partial brain from docs/kb-seed.json.
+# all, so there is nothing to skip-worktree. A fresh clone has no data/kb
+# at all (this link dangles): setup.sh step 3b creates the empty kb library
+# through dev.code, and step 9 fills it from docs/kb-seed.json.
 
 # The platform checkout's generated files absorb overlay knowledge on
 # every rebuild (api.rs grows agent/kb/... modules; the initializer

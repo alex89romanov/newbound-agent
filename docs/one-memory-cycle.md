@@ -256,8 +256,10 @@ back from the primer, but the frozen snapshot also carried `camera`,
 2026-11-05 they were recovered from `bdc31ba^` and added to the primer,
 so the primer is now the only snapshot and a full one. The deletion
 can't recur: nothing under `data/kb` is tracked any more. A clone that
-lost its brain gets it back with `agent-archivist-bootstrap
-path:docs/kb-seed.json` (setup.sh step 9). A clone that has *not* yet
+lost its brain gets it back by re-running `tools/setup.sh`: step 3b
+recreates the kb library itself if `data/kb/meta.json` is gone (a fresh
+clone has no `data/kb` at all), and step 9 runs `agent-archivist-bootstrap
+path:docs/kb-seed.json`. A clone that has *not* yet
 pulled past `bdc31ba` should copy `data/kb` aside first, because its
 local deposits since the freeze live only in those files.
 
