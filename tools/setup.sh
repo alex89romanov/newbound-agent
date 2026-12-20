@@ -138,13 +138,16 @@ for p in /runtime/agent /runtime/Cargo.toml /runtime/src /runtime/dev/plugins.js
     echo "== added $p to .git/info/exclude"
   fi
 done
+# In-place edits go through a temp file: GNU and BSD (macOS) sed disagree
+# on -i, and step 3b's mcp call means a fresh clone always reaches them.
+sed_inplace() { sed "$1" "$2" > "$2.tmp" && mv "$2.tmp" "$2"; }
 if [ ! -f config.properties ]; then
   sed 's/^apps=.*/&,agent/' config.properties_example > config.properties
   echo "== created config.properties from the example, agent app enabled"
 elif grep -Eq '^apps=(.*,)?agent(,|$)' config.properties; then
   : # agent already enabled
 elif grep -q '^apps=' config.properties; then
-  sed -i 's/^apps=.*/&,agent/' config.properties
+  sed_inplace 's/^apps=.*/&,agent/' config.properties
   echo "== added agent to the apps list in config.properties"
 else
   echo 'apps=app,dev,security,peer,agent' >> config.properties
@@ -154,7 +157,7 @@ if grep -q '^http_port=0$' config.properties; then
   # http_port=0 is never a choice anyone made in a dev checkout — it is
   # the residue of a bare `newbound mcp` run auto-creating the file.
   # Any other value (a deliberate port) is left alone.
-  sed -i 's/^http_port=0$/http_port=8080/' config.properties
+  sed_inplace 's/^http_port=0$/http_port=8080/' config.properties
   echo "== set http_port=8080 in config.properties (was the mcp-run default 0 = no HTTP listener)"
 fi
 
