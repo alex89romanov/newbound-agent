@@ -128,8 +128,9 @@ On a Newbound with Alerts (mraiser/newbound#76), the Agent chat raises two
 alerts while its page is out of sight (another tab, window or app): **Agent
 needs your OK** when it asks to run a command, and **Agent replied** when a
 reply that took 30 s or more arrives. They pop up on your other Newbound
-pages, or as a system notification. Both are on by default; Settings →
-Alerts turns them off. The kinds are declared in
+pages, or as a system notification. Both are on by default; **Alert
+settings**, under the bell, turns them off (the Agent page has no bell yet;
+**Open alert settings** in Applications' Settings opens it too). The kinds are declared in
 `data/agent/_ASSETS/alerts.json`. An older Newbound: nothing changes.
 
 ## The scratch pattern
