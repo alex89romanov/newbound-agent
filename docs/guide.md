@@ -1,12 +1,12 @@
 # Agent
 
-Agent adds an optional AI assistant to Newbound: a chat that can read and change things on this device through Newbound's own commands, and asks for your OK in the chat before it runs a command that can change something.
+Agent adds an optional AI assistant to Newbound: a chat that can read and change things on this device through Newbound's own commands. By default it asks for your OK in the chat before it runs a command that can change something. With the Claude Code provider, Claude Code's own permission setting decides instead.
 
 ## What it's for
 
 Newbound works fully offline and without AI. Nothing in Newbound needs the Agent. If you want an assistant, you add it.
 
-With the Agent you can ask questions about your device and your apps, have it read code and settings, and have it make changes for you: edit a page, write a command, file a note in its memory. Each action it takes appears in the chat, so you can see what it read and what it changed. In the chat, a command that can change something waits until you type its name. Some background features work without asking; the table under "What the agent can do without asking" lists them.
+With the Agent you can ask questions about your device and your apps, have it read code and settings, and have it make changes for you: edit a page, write a command, file a note in its memory. Each action it takes appears in the chat, so you can see what it read and what it changed. In the chat, a command that can change something waits until you type its name, except with the Claude Code provider. Some background features work without asking; the table under "What the agent can do without asking" lists them.
 
 You choose the model that answers. It can run on your own computer (Ollama or a vLLM server), on another of your Newbound devices, or at a cloud company (Anthropic, OpenAI, Google Gemini). With a local model, your chats stay on your devices. With a cloud model, the chat and what the agent reads go to that company. The "Your data" section below lists exactly what.
 
@@ -31,6 +31,8 @@ Open **Agent** from the Applications page, or go to `/agent/index.html`. The tab
 3. Fill in the fields that appear for it. A required field left empty shows "Fill in … before using this provider."
 4. Press **Review changes**. The list shows each change and when it takes effect.
 5. Press the **Apply** button (it shows the number of changes, for example **Apply 2 changes**). Model settings apply to the next message, with no restart.
+
+The status at the top of **Conversation** shows the provider you set and whether it has answered: "not tried yet" until a chat reply comes back, then "answered at" and the time. If the last chat message failed, it says "last reply failed at" with the time and the error. Changing the provider or its settings starts again at "not tried yet".
 
 The same provider also answers the agent's background work: the archivist, automatic commit messages, background thinking and the plan worker.
 
@@ -65,7 +67,7 @@ The time of each message shows under it. Point at a message to show **Copy**. Ea
 
 ### Allow or refuse a command
 
-Commands that only read run at once: their names start with words like `read`, `list`, `get`, `search` or `describe`. Every other command stops and asks first.
+Commands that only read run at once: their names start with words like `read`, `list`, `get`, `search` or `describe`. Every other command stops and asks first. This works the same with every provider except **Claude Code (CLI)**: there Claude Code's own permission setting decides, and Newbound doesn't ask (see "What the agent can do without asking").
 
 1. A bar above the message box names the command and asks you to type its name.
 2. Type that name exactly and press Enter to allow it. Press **cancel** or Esc to refuse.
@@ -195,6 +197,7 @@ Setup and providers
 - `AGENT-06` A provider with an empty required field shows "Fill in … before using this provider." and can't be applied.
 - `AGENT-07` **Another Newbound peer** sends the conversation to that peer, which answers with its own provider.
 - `AGENT-08` **Trained local model** answers in plain text, without tools.
+- `AGENT-52` **Mind** → **Conversation** shows "answered at" (green) only after a chat reply from the provider and settings set now. Before that it shows "not tried yet", and after a failed chat message "last reply failed at" (red) with the error.
 
 Chat
 
