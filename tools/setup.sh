@@ -80,13 +80,37 @@ HOST_PREBUILT=no
 # 3. Host build (first pass). No-op when already built.
 cargo build --release --features=serde_support
 
+# 3b. The kb library itself. data/kb is untracked (bdc31ba), so a fresh
+#     clone has no kb library at all: the overlay's data/kb symlink
+#     dangles, the rebuild treats kb as a plain library and never writes
+#     kb/src/api.rs (the kb dylib then fails to compile), and bootstrap's
+#     create_control calls (step 9) have no library to land in. Create it
+#     through the platform: app.newlib's defaults (dylib, ffi, root = name)
+#     are exactly kb's build settings. The library is empty; step 9 fills
+#     it from the primer.
+if [ ! -f "$AGENT_DIR/data/kb/meta.json" ]; then
+  mkdir -p "$AGENT_DIR/data/kb"
+  "$AGENT_DIR/tools/nb-call.py" -C "$NB" dev-code-add_library '{"lib": "kb"}' >/dev/null
+  "$AGENT_DIR/tools/nb-call.py" -C "$NB" dev-code-set_library_meta '{"lib": "kb", "groups": "",
+    "desc": "The agent'"'"'s long-term memory: each control is a knowledge domain (doctrine, workflow, platform-api, month buckets like m2026-07 for episodic history). Entries live in each domain'"'"'s `memory` facet. Pointers, not copies: canon is one read away. Instance-owned and untracked; filled from docs/kb-seed.json by agent.archivist.bootstrap."}' >/dev/null
+  if [ ! -f "$AGENT_DIR/data/kb/meta.json" ]; then
+    echo "error: could not create the kb library (dev.code.add_library)" >&2
+    exit 1
+  fi
+  echo "== created the empty kb library (data/kb is instance-owned; step 9 fills it)"
+fi
+
 # 4. One rebuild per checkout. The initializer is FFI-agnostic since the
 #    hotswap upgrade (docs/ffi-dynamic-loading.md): FFI crates load from
 #    store metadata at runtime, so nothing is baked in anymore. The rebuild
 #    still writes the workspace exclude (dev.dev.compile's artifact probe
 #    reads it) and regenerates crate scaffolds/api.rs against this store.
+#    The FFI crates' src/api.rs are gitignored builder output: a missing
+#    one (a fresh clone, or a kb library created by step 3b after an
+#    earlier failed run) also needs the rebuild.
 if ! grep -Eq 'exclude *= *\[.*"agent"' Cargo.toml \
-  || ! grep -q 'hotswap::start' src/generated_initializer.rs 2>/dev/null; then
+  || ! grep -q 'hotswap::start' src/generated_initializer.rs 2>/dev/null \
+  || [ ! -f "$AGENT_DIR/agent/src/api.rs" ] || [ ! -f "$AGENT_DIR/kb/src/api.rs" ]; then
   ./target/release/newbound rebuild
   cargo build --release --features=serde_support
 else
@@ -114,13 +138,16 @@ for p in /runtime/agent /runtime/Cargo.toml /runtime/src /runtime/dev/plugins.js
     echo "== added $p to .git/info/exclude"
   fi
 done
+# In-place edits go through a temp file: GNU and BSD (macOS) sed disagree
+# on -i, and step 3b's mcp call means a fresh clone always reaches them.
+sed_inplace() { sed "$1" "$2" > "$2.tmp" && mv "$2.tmp" "$2"; }
 if [ ! -f config.properties ]; then
   sed 's/^apps=.*/&,agent/' config.properties_example > config.properties
   echo "== created config.properties from the example, agent app enabled"
 elif grep -Eq '^apps=(.*,)?agent(,|$)' config.properties; then
   : # agent already enabled
 elif grep -q '^apps=' config.properties; then
-  sed -i 's/^apps=.*/&,agent/' config.properties
+  sed_inplace 's/^apps=.*/&,agent/' config.properties
   echo "== added agent to the apps list in config.properties"
 else
   echo 'apps=app,dev,security,peer,agent' >> config.properties
@@ -130,7 +157,7 @@ if grep -q '^http_port=0$' config.properties; then
   # http_port=0 is never a choice anyone made in a dev checkout — it is
   # the residue of a bare `newbound mcp` run auto-creating the file.
   # Any other value (a deliberate port) is left alone.
-  sed -i 's/^http_port=0$/http_port=8080/' config.properties
+  sed_inplace 's/^http_port=0$/http_port=8080/' config.properties
   echo "== set http_port=8080 in config.properties (was the mcp-run default 0 = no HTTP listener)"
 fi
 
