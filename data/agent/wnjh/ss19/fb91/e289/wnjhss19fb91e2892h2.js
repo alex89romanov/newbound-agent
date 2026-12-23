@@ -54,6 +54,41 @@ var readyP = new Promise(function (res) { me.ready = res; }).then(async () => {
     return { envelope, ms: Math.round(performance.now() - t0) };
   };
   const code = (m2, a2) => invokeP("dev", "code", m2, a2);
+
+  // ── the last chat reply, for Mind's Conversation status ──────────────
+  // Mind says a provider answered only after it really did. Each chat
+  // turn's outcome is one runtime DATA RECORD (id "agentchatlastreply":
+  // provider, a hash of that provider's settings, ok, time, a short
+  // error), written after the turn and never awaited. Mind trusts it only
+  // while the provider and its settings still match, so a new provider or
+  // model reads "not tried yet" until it has answered.
+  const LAST_REPLY_ID = "agentchatlastreply";
+  // effective value per key, from get_settings rows {key, value, default}
+  const settingVals = (rows) => {
+    const v = {};
+    for (const s of rows || []) v[s.key] = String(s.value ?? "").trim() || String(s.default ?? "");
+    return v;
+  };
+  // the provider and a hash of the settings that decide who answers
+  // (FNV-1a: the values are compared, never stored)
+  const convoSig = (vals) => {
+    const arm = (vals.LLM || "").trim() || "VLLM";
+    const pre = arm === "CLAUDECODE" ? "CLAUDE_CODE_" : arm === "REMOTE" ? "LLM_REMOTE"
+      : arm === "CUSTOM" ? "LLM_CTL" : arm + "_";
+    const txt = Object.keys(vals).filter((k) => k === "LLM" || k.startsWith(pre))
+      .sort().map((k) => k + "=" + vals[k]).join("\n");
+    let h = 0x811c9dc5;
+    for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return { arm, sig: h.toString(16) };
+  };
+  const noteReply = async (sigP, ok, err) => {
+    const time = Date.now();
+    const s = await sigP;
+    if (!s) return;   // provider unknown: claim nothing
+    invokeP("app", "app", "write", { lib: "runtime", id: LAST_REPLY_ID, readers: [], writers: [],
+      data: { provider: s.arm, sig: s.sig, ok, time, ...(ok ? {} : { error: String(err ?? "").slice(0, 300) }) },
+      nn_sessionid: null });
+  };
   const readRec = async (l2, id2) => {
     const r2 = await jsonP("../app/read", "lib=" + encodeURIComponent(l2) + "&id=" + encodeURIComponent(id2));
     return r2.status === "ok" ? r2.data : new Error(r2.msg || "read failed");
@@ -2097,6 +2132,11 @@ async function init(host) {
     const busy = pushCell({ kind: "busy", text: "thinking…" });
     const busyEl = thread.lastElementChild;
     const turnStart = Date.now();
+    // the provider this turn asks, read now: Mind's "answered" names the
+    // provider that really answered
+    const sigP = invokeP("agent", "model", "get_settings", {})
+      .then((r) => (r?.status === "ok" && r.data?.settings?.length ? convoSig(settingVals(r.data.settings)) : null))
+      .catch(() => null);
     startKeepalive();
     try {
       const core = await agent.corePrompt();
@@ -2141,6 +2181,7 @@ async function init(host) {
       busyEl.remove();
       transcript.splice(transcript.indexOf(busy), 1);
       pushCell({ kind: "agent", text });
+      noteReply(sigP, true);
       // the first good reply: the agent names the session (never awaited)
       if (!customTitle && !storedTitle && transcript.filter((c) => c.kind === "user").length === 1) {
         nameSession(typed || message, text);
@@ -2161,6 +2202,7 @@ async function init(host) {
           "runtime/agent/botd.properties, and restart.";
       }
       pushCell({ kind: "agent", error: true, text });
+      noteReply(sigP, false, e.message || "the request failed");
     } finally {
       stopKeepalive();
     }
@@ -2585,6 +2627,13 @@ async function init(host) {
     `<span class="v ${c || ""}" title="${mEsc(v)}">${mEsc(v)}</span></span>`).join("") + `</div>`;
   const mChip = (txt, cls) => `<span class="chip ${cls || ""}">${mEsc(txt)}</span>`;
   const mChips = (s) => `<div class="chips">${s}</div>`;
+  // "04:03" today, "Dec 18, 04:03" before
+  const mWhen = (t) => {
+    const d = new Date(Number(t) || 0);
+    const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === new Date().toDateString() ? hm
+      : d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + hm;
+  };
 
   const M_LABEL = {
     LLM: "Chat provider", LLM_CTL: "Custom command", VLLM_URL: "vLLM server address", VLLM_MODEL: "vLLM model",
@@ -3101,7 +3150,7 @@ async function init(host) {
       if (pane && !pane.hidden) loadMind();
     }, 5000);
 
-    const [exR, snR, svR, trR, slR, hvR, cmR, gsR, pwR, mtR] = await Promise.all([
+    const [exR, snR, svR, trR, slR, hvR, cmR, gsR, pwR, mtR, lrR] = await Promise.all([
       invoke("agent", "executive", "status", {}),
       invoke("agent", "sensor", "status", {}),
       invoke("agent", "model", "service_status", {}),
@@ -3112,6 +3161,7 @@ async function init(host) {
       invoke("agent", "model", "get_settings", {}),
       invoke("agent", "plan", "worker_status", {}),
       invoke("agent", "model", "metrics", {}),
+      invoke("app", "app", "read", { lib: "runtime", id: LAST_REPLY_ID, nn_sessionid: null }),
     ]);
     const ex = mEnv(exR) || {}, sn = mEnv(snR) || {}, sv = mEnv(svR) || {};
     const tr = mEnv(trR) || {}, sl = mEnv(slR) || {}, hv = mEnv(hvR) || {};
@@ -3140,11 +3190,20 @@ async function init(host) {
 
     const strip = (n) => host.querySelector(`[data-status="${n}"]`);
 
-    // conversation: what is saved and in use, from settings only. arm and
-    // armName sit at function scope: the sidebar dot tooltip names them too.
+    // conversation: the saved provider, and whether it has answered. Green
+    // only after a real chat reply from this provider with these settings
+    // (the chat's agentchatlastreply record); before that "not tried yet",
+    // and red when its last reply failed. arm, armName and the reply state
+    // sit at function scope: the sidebar dot and its tooltip use them too.
     const arm = ((mSet.LLM && mSet.LLM.v) || "").trim() || (mSet.LLM && mSet.LLM.d) || "VLLM";
     const armOpt = host.querySelector(`[data-provider] option[value="${arm}"]`);
     const armName = armOpt ? armOpt.textContent : arm;
+    const lr = mEnv(lrR);
+    const cur = convoSig(Object.fromEntries(Object.entries(mSet).map(([k, o]) => [k, o.v.trim() || o.d])));
+    const lastReply = lr && lr.status === "ok" && lr.provider === cur.arm && lr.sig === cur.sig ? lr : null;
+    const replyWord = !lastReply ? "not tried yet"
+      : (lastReply.ok ? "answered at " : "last reply failed at ") + mWhen(lastReply.time);
+    const replyCls = !lastReply ? "" : lastReply.ok ? "ok" : "err";
     {
       const armModel = arm === "CLAUDECODE" ? (mBaseVal("CLAUDE_CODE_MODEL") || "CLI default")
         : arm === "LOCAL" ? "released local version"
@@ -3152,8 +3211,9 @@ async function init(host) {
         : arm === "CUSTOM" ? (mBaseVal("LLM_CTL") || "—")
         : (mBaseVal(arm + "_MODEL") || "—");
       const st = strip("conversation");
-      if (st) st.innerHTML = mChips(mChip("in use: " + armName, "ok")) +
-        mKv([[arm === "REMOTE" ? "peer" : arm === "CUSTOM" ? "command" : "model", armModel], ["provider key", "LLM=" + arm]]);
+      const kv = [[arm === "REMOTE" ? "peer" : arm === "CUSTOM" ? "command" : "model", armModel], ["provider key", "LLM=" + arm]];
+      if (lastReply && !lastReply.ok && lastReply.error) kv.push(["last error", String(lastReply.error).slice(0, 160), "err"]);
+      if (st) st.innerHTML = mChips(mChip("set to " + armName, "") + mChip(replyWord, replyCls)) + mKv(kv);
     }
 
     // background activity
@@ -3380,14 +3440,14 @@ async function init(host) {
 
     // sidebar status dots (spec §2), each with a tooltip saying what it means
     mDots = {
-      conversation: "ok",
+      conversation: replyCls || "off",
       activity: !ex.running ? "off" : ((planAutonomyOn && !pw.alive) ? "err" : "ok"),
       learning: mode.startsWith("nanochat") ? "ok" : (mode === "stub" ? "warn" : "err"),
       personality: (mode !== "down" && mode !== "stub") ? "ok" : "off",
       insights: "", advanced: "",
     };
     mDotTips = {
-      conversation: "Chat provider: " + armName,
+      conversation: "Chat provider: " + armName + ", " + replyWord,
       activity: !ex.running ? "Executive stopped"
         : (planAutonomyOn && !pw.alive) ? "Plan autonomy is on, but the plan worker isn't running"
         : "Executive running",
